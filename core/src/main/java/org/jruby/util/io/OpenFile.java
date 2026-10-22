@@ -649,6 +649,17 @@ public class OpenFile implements Finalizable {
                 return thread.selectReadyOps(fd.chSelect, this, realOps, timeout);
             }
 
+            if (fd.ch instanceof org.jruby.ext.socket.UnixFdChannel ufc && org.jruby.ext.socket.UnixDomainNative.hasPoll()) {
+                short events = (short) (((ops & (SelectionKey.OP_READ | SelectionKey.OP_ACCEPT)) != 0 ? org.jruby.ext.socket.UnixDomainNative.POLLIN : 0)
+                        | ((ops & (SelectionKey.OP_WRITE | SelectionKey.OP_CONNECT)) != 0 ? org.jruby.ext.socket.UnixDomainNative.POLLOUT : 0));
+                unlock();
+                try {
+                    return org.jruby.ext.socket.UnixDomain.waitFd(thread.getContext(), ufc.fd(), events, timeout) ? ops : 0;
+                } finally {
+                    lock();
+                }
+            }
+
             // Channels that cannot be selected, regular files among them, are always ready
             return ops;
         } finally {
@@ -1612,7 +1623,7 @@ public class OpenFile implements Finalizable {
 
                 // MRI's sockets and pipes are nonblocking, so its plain read yields in io_wait on
                 // EAGAIN. Ours block and would park the fiber's thread, so emulate that here.
-                if (fd.chSelect != null && fptr.isBlocking()) {
+                if ((fd.chSelect != null || fd.ch instanceof org.jruby.ext.socket.UnixFdChannel) && fptr.isBlocking()) {
                     return schedulerRead(context, fptr, buffer, buf, count);
                 }
             }
@@ -1764,6 +1775,15 @@ public class OpenFile implements Finalizable {
                 unlock();
                 try {
                     return context.getThread().select(fd.chSelect, this, SelectionKey.OP_READ);
+                } finally {
+                    lock();
+                }
+            }
+
+            if (fd.ch instanceof org.jruby.ext.socket.UnixFdChannel ufc && org.jruby.ext.socket.UnixDomainNative.hasPoll()) {
+                unlock();
+                try {
+                    return org.jruby.ext.socket.UnixDomain.waitFd(context, ufc.fd(), org.jruby.ext.socket.UnixDomainNative.POLLIN, -1);
                 } finally {
                     lock();
                 }
@@ -2871,6 +2891,19 @@ public class OpenFile implements Finalizable {
 
     public boolean isBlocking() {
         return !nonblock;
+    }
+
+    /**
+     * Set only the IO#nonblock? flag, leaving the channel's blocking mode alone: for a channel whose reads and
+     * writes never block anyway (UnixSocketNativeChannel).
+     */
+    public void setNonblockFlag(boolean nonblock) {
+        boolean locked = lock();
+        try {
+            this.nonblock = nonblock;
+        } finally {
+            if (locked) unlock();
+        }
     }
 
     // Only a real terminal gets TTY|DUPLEX, so stdio redirected to a file or pipe stays buffered like MRI.
