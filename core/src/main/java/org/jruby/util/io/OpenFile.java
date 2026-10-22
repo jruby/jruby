@@ -2082,20 +2082,25 @@ public class OpenFile implements Finalizable {
         try {
             if (!READ_DATA_PENDING()) {
                 outer:
-                while (n > 0) {
-                    again:
-                    while (true) {
-                        c = readInternal(context, this, fd, ptrBytes, ptr + offset, n);
-                        if (c == 0) break outer;
-                        if (c < 0) {
-                            if (waitReadable(context, fd))
-                                continue again;
-                            return -1;
+                try {
+                    while (n > 0) {
+                        again:
+                        while (true) {
+                            c = readInternal(context, this, fd, ptrBytes, ptr + offset, n);
+                            if (c == 0) break outer;
+                            if (c < 0) {
+                                if (waitReadable(context, fd))
+                                    continue again;
+                                return -1;
+                            }
+                            break;
                         }
-                        break;
+                        offset += c;
+                        if ((n -= c) <= 0) break outer;
                     }
-                    offset += c;
-                    if ((n -= c) <= 0) break outer;
+                } catch (RuntimeException re) {
+                    salvagePartialRead(ptrBytes, ptr, offset);
+                    throw re;
                 }
                 return len - n;
             }
@@ -2115,6 +2120,24 @@ public class OpenFile implements Finalizable {
             if (locked) unlock();
         }
         return len - n;
+    }
+
+    /**
+     * Keep bytes already read from the fd into a caller's buffer when the call is abandoned before returning them
+     * (Thread#kill or Thread#raise between a read and its return). The kernel has already given them up, so without
+     * this they are lost and the next read sees the stream with a hole in it. They go into rbuf, which every later
+     * read drains first, unless rbuf already holds data. Not for pread: its bytes come from an explicit offset and
+     * are not the next bytes of the stream.
+     */
+    public void salvagePartialRead(byte[] bytes, int off, int len) {
+        if (len <= 0 || rbuf.len != 0) return;
+        if (rbuf.ptr == null || rbuf.capa < len) {
+            rbuf.capa = Math.max(len, IO_RBUF_CAPA_FOR());
+            rbuf.ptr = new byte[rbuf.capa];
+        }
+        System.arraycopy(bytes, off, rbuf.ptr, 0, len);
+        rbuf.off = 0;
+        rbuf.len = len;
     }
 
     // io_fread with target buffer
