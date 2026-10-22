@@ -1566,8 +1566,7 @@ public class RubyKernel {
             binding.setLine(0);
         }
 
-        // set method to current frame's, which should be caller's
-        String frameName = context.getCompositeName();
+        String frameName = context.getCurrentFrameLabel();
         if (frameName != null) binding.setMethod(frameName);
 
         if (bindingGiven) recv = binding.getSelf();
