@@ -57,6 +57,7 @@ import org.jruby.RubyIO;
 import org.jruby.RubyNumeric;
 import org.jruby.RubyString;
 import org.jruby.RubySymbol;
+import org.jruby.anno.CRuby;
 import org.jruby.anno.JRubyClass;
 import org.jruby.anno.JRubyMethod;
 import org.jruby.exceptions.RaiseException;
@@ -169,6 +170,40 @@ public class RubyBasicSocket extends RubyIO {
         return doSend(context, _mesg, _flags, _to);
     }
 
+    /**
+     * send(2) with flags (MSG_OOB, ...) on the real fd of a connected socket:
+     * java.nio has no way to pass send flags.
+     */
+    private int sendWithFlags(ThreadContext context, ByteList mesg, int flags) {
+        int fd = getOpenFileChecked().fd().realFileno;
+        if (fd < 0 || !UnixDomainNative.hasDgram()) {
+            throw context.runtime.newNotImplementedError("send flags need native socket access (--enable-native-access)");
+        }
+        try {
+            return (int) UnixDomainNative.send(fd, mesg.unsafeBytes(), mesg.begin(), mesg.realSize(), flags);
+        } catch (UnixDomainNative.NativeException ne) {
+            throw context.runtime.newErrnoFromInt(ne.errno, "send(2)");
+        }
+    }
+
+    /**
+     * send(2) on a connected DatagramChannel. The JDK's send()/write() return 0
+     * without a syscall for an empty buffer, so a zero-length datagram -- which
+     * MRI's send(2) does transmit -- goes straight to the fd via FFM.
+     */
+    protected int sendConnectedDatagram(ThreadContext context, DatagramChannel dgram, ByteBuffer buf) throws IOException {
+        if (buf.hasRemaining()) return dgram.write(buf);
+
+        int fd = getOpenFile().fd().realFileno;
+        if (fd < 0 || !UnixDomainNative.hasDgram()) return 0;
+
+        try {
+            return (int) UnixDomainNative.sendTo(fd, ByteList.NULL_ARRAY, 0, 0, null);
+        } catch (UnixDomainNative.NativeException ne) {
+            throw context.runtime.newErrnoFromInt(ne.errno, "send(2)");
+        }
+    }
+
     private IRubyObject doSend(ThreadContext context, IRubyObject _mesg, IRubyObject _flags, IRubyObject _to) {
         RubyString mesg = _mesg.convertToString();
         final SocketAddress sockaddr;
@@ -189,7 +224,13 @@ public class RubyBasicSocket extends RubyIO {
 
         int written = 0;
 
-        // TODO: implement flags
+        int msgFlags = flagsArg(context, _flags);
+        if (msgFlags != 0 && sockaddr == null && nativeFlagsFd() >= 0) return asFixnum(context, sendWithFlags(context, mesgByteList, msgFlags));
+
+        if (channel instanceof DatagramChannel dgram && sockaddr == null && !dgram.isConnected()) {
+            throw context.runtime.newErrnoEDESTADDRREQError("send(2)");
+        }
+
         try {
             if (channel instanceof DatagramChannel && sockaddr != null) {
                 written = ((DatagramChannel) channel).send(mesgBytes, sockaddr);
@@ -205,6 +246,8 @@ public class RubyBasicSocket extends RubyIO {
                 } catch (UnixDomainNative.NativeException ne) {
                     throw context.runtime.newErrnoFromInt(ne.errno, "sendto(2)");
                 }
+            } else if (channel instanceof DatagramChannel dgram && dgram.isConnected()) {
+                return asFixnum(context, sendConnectedDatagram(context, dgram, mesgBytes));
             } else if (channel instanceof UnixFdChannel ufc && ufc.sockType() == UnixDomainNative.SOCK_DGRAM) {
                 try {
                     long n = UnixDomainNative.sendTo(ufc.fd(), mesgByteList.unsafeBytes(),
@@ -229,22 +272,15 @@ public class RubyBasicSocket extends RubyIO {
 
     @JRubyMethod(required = 1, optional = 2, checkArity = false) // (length) required = 1 handled above
     public IRubyObject recv(ThreadContext context, IRubyObject[] args) {
-        IRubyObject length; RubyString str; IRubyObject flags;
+        IRubyObject length; RubyString str = null; IRubyObject flags = null;
 
         switch (args.length) {
             case 3:
-                length = args[0];
-                str = (RubyString) args[1];
-                flags = args[2].convertToHash();
-                break;
+                if (!args[2].isNil()) str = args[2].convertToString();
             case 2:
-                length = args[0];
-                flags = TypeConverter.checkHashType(context.runtime, args[1]);
-                str = flags.isNil() ? (RubyString) args[1] : null;
-                break;
+                flags = args[1];
             case 1:
                 length = args[0];
-                str = null; flags = null;
                 break;
             default:
                 throw argumentError(context, args.length, 1, 3);
@@ -255,8 +291,16 @@ public class RubyBasicSocket extends RubyIO {
 
     private IRubyObject recv(ThreadContext context, IRubyObject length,
                              RubyString str, IRubyObject flags) {
-        // TODO: implement flags
-        final ByteBuffer buffer = ByteBuffer.allocate(toInt(context, length));
+        int len = toInt(context, length);
+        int msgFlags = flagsArg(context, flags);
+
+        if (msgFlags != 0 && nativeFlagsFd() >= 0) {
+            ByteList bytes = recvWithFlags(context, len, msgFlags, false);
+            if (bytes == NONBLOCK_EOF) return context.nil;
+            return returnBytes(context, bytes, str);
+        }
+
+        final ByteBuffer buffer = ByteBuffer.allocate(len);
 
         ByteList bytes;
 
@@ -277,12 +321,91 @@ public class RubyBasicSocket extends RubyIO {
             if (bytes == null) return context.nil;
         }
 
-        if (str != null) {
-            str.setValue(bytes);
-            return str;
+        return returnBytes(context, bytes, str);
+    }
+
+    /**
+     * Data read into a caller-supplied buffer keeps the buffer's encoding (MRI
+     * replaces only the bytes); a new string is binary.
+     */
+    private static IRubyObject returnBytes(ThreadContext context, ByteList bytes, IRubyObject str) {
+        if (str != null && !str.isNil()) {
+            RubyString buf = str.convertToString();
+            org.jcodings.Encoding enc = buf.getEncoding();
+            buf.setValue(bytes);
+            buf.setEncoding(enc);
+            return buf;
         }
 
         return newString(context, bytes);
+    }
+
+    private int nativeFlagsFd() {
+        return UnixDomainNative.hasDgram() ? getOpenFileChecked().fd().realFileno : -1;
+    }
+
+    private static int flagsArg(ThreadContext context, IRubyObject flags) {
+        return flags == null || flags.isNil() ? 0 : toInt(context, flags);
+    }
+
+    /**
+     * recv(2) with flags (MSG_PEEK, MSG_OOB, ...) on the real fd, which java.nio can't pass. Always MSG_DONTWAIT; a
+     * blocking call waits in OpenFile#waitReadable, where Thread#kill can wake it. null when nonBlocking and nothing
+     * is there, NONBLOCK_EOF at a stream socket's EOF.
+     */
+    private ByteList recvWithFlags(ThreadContext context, int len, int flags, boolean nonBlocking) {
+        if (len < 0) throw argumentError(context, "negative length " + len + " given");
+        OpenFile fptr = getOpenFileChecked();
+        int fd = fptr.fd().realFileno;
+        if (fd < 0 || !UnixDomainNative.hasDgram()) {
+            throw context.runtime.newNotImplementedError("recv flags need native socket access (--enable-native-access)");
+        }
+
+        while (true) {
+            byte[] bytes;
+            try {
+                bytes = UnixDomainNative.recv(fd, len, flags | UnixDomainNative.MSG_DONTWAIT);
+            } catch (UnixDomainNative.NativeException ne) {
+                if (ne.errno != UnixDomainNative.EAGAIN) throw context.runtime.newErrnoFromInt(ne.errno, "recvfrom(2)");
+                if (nonBlocking) return null;
+                waitFd(context, fd, UnixDomainNative.POLLIN);
+                continue;
+            }
+            if (bytes.length == 0 && len > 0 && (sockBits() & SOCK_DGRAM) == 0) return NONBLOCK_EOF;
+            return new ByteList(bytes, false);
+        }
+    }
+
+    private static final int SOCK_KNOWN = 1, SOCK_UNIX = 1 << 1, SOCK_DGRAM = 1 << 2, SOCK_NATIVE_FD = 1 << 3;
+    private int sockBits;
+
+    private int sockBits() {
+        int bits = sockBits;
+        if (bits != 0) return bits;
+
+        Channel channel = getChannel();
+        int fd = getOpenFileChecked().fd().realFileno;
+        boolean settled = true;
+
+        bits = SOCK_KNOWN;
+        if (fd >= 0) bits |= SOCK_NATIVE_FD;
+        if (channel instanceof UnixFdChannel || channel instanceof jnr.unixsocket.UnixSocketChannel
+                || channel instanceof jnr.unixsocket.UnixServerSocketChannel || UnixDomain.isUnixChannel(channel)) {
+            bits |= SOCK_UNIX;
+        } else if (channel instanceof NetworkChannel net) {
+            try {
+                settled = net.getLocalAddress() != null;
+            } catch (IOException e) {
+                settled = false;
+            }
+        }
+        if (channel instanceof DatagramChannel
+                || (fd >= 0 && !(channel instanceof NetworkChannel) && UnixDomainNative.socketType(fd) == UnixDomainNative.SOCK_DGRAM)) {
+            bits |= SOCK_DGRAM;
+        }
+
+        if (settled) sockBits = bits;
+        return bits;
     }
 
     @JRubyMethod(required = 1, optional = 3, checkArity = false)
@@ -306,7 +429,12 @@ public class RubyBasicSocket extends RubyIO {
             case 1: length = args[0];
         }
 
-        // TODO: implement flags
+        int msgFlags = flagsArg(context, flags);
+        if (msgFlags != 0 && nativeFlagsFd() >= 0) {
+            ByteList bytes = recvWithFlags(context, toInt(context, length), msgFlags, true);
+            if (bytes == NONBLOCK_EOF) return context.nil;
+            return handleReturnBytes(context, bytes, str, "recvfrom(2)", exception);
+        }
 
         final ByteBuffer buffer = ByteBuffer.allocate(toInt(context, length));
 
@@ -347,13 +475,29 @@ public class RubyBasicSocket extends RubyIO {
             throw context.runtime.newErrnoEAGAINReadableError(exMessage);
         }
 
-        if (str != null && str != context.nil) {
-            str = str.convertToString();
-            ((RubyString) str).setValue(bytes);
-            return str;
-        }
+        return returnBytes(context, bytes, str);
+    }
 
-        return newString(context, bytes);
+    @Override
+    @JRubyMethod(name = "write_nonblock")
+    public IRubyObject write_nonblock(ThreadContext context, IRubyObject arg0) {
+        boolean wasBlocking = getOpenFileChecked().isBlocking();
+        try {
+            return super.write_nonblock(context, arg0);
+        } finally {
+            if (Platform.IS_LINUX && wasBlocking) getOpenFileChecked().setBlocking(context.runtime, true);
+        }
+    }
+
+    @Override
+    @JRubyMethod(name = "write_nonblock")
+    public IRubyObject write_nonblock(ThreadContext context, IRubyObject arg0, IRubyObject arg1) {
+        boolean wasBlocking = getOpenFileChecked().isBlocking();
+        try {
+            return super.write_nonblock(context, arg0, arg1);
+        } finally {
+            if (Platform.IS_LINUX && wasBlocking) getOpenFileChecked().setBlocking(context.runtime, true);
+        }
     }
 
     @Override
@@ -484,6 +628,23 @@ public class RubyBasicSocket extends RubyIO {
 
     @JRubyMethod
     public IRubyObject getsockopt(ThreadContext context, IRubyObject _level, IRubyObject _opt) {
+        int level = SocketUtils.levelToInt(context, _level);
+        int optname = SocketUtils.optnameToInt(context, level, _opt);
+        int fd = nativeSockoptFd();
+
+        if (fd >= 0 && !jdkEmulatedOption(level, optname)) {
+            try {
+                byte[] raw = UnixDomainNative.getSockopt(fd, level, optname);
+                return new Option(context.runtime, optionFamily(), level, optname, new ByteList(raw, false));
+            } catch (UnixDomainNative.NativeException ne) {
+                throw context.runtime.newErrnoFromInt(ne.errno, "getsockopt(2)");
+            }
+        }
+
+        return jdkGetsockopt(context, _level, _opt);
+    }
+
+    private IRubyObject jdkGetsockopt(ThreadContext context, IRubyObject _level, IRubyObject _opt) {
         SocketLevel level = SocketUtils.levelFromArg(context, _level);
         SocketOption opt = SocketUtils.optionFromArg(context, _opt);
 
@@ -556,15 +717,75 @@ public class RubyBasicSocket extends RubyIO {
         }
     }
 
-    @JRubyMethod
+    @JRubyMethod(name = "setsockopt", required = 1, optional = 2, checkArity = false)
+    public IRubyObject setsockopt(ThreadContext context, IRubyObject[] args) {
+        return switch (args.length) {
+            case 1 -> setsockopt(context, args[0]);
+            case 3 -> setsockopt(context, args[0], args[1], args[2]);
+            default -> throw argumentError(context, "wrong number of arguments (given " + args.length + ", expected 1 or 3)");
+        };
+    }
+
     public IRubyObject setsockopt(ThreadContext context, IRubyObject option) {
         if (!(option instanceof Option sockopt)) throw argumentError(context, option + " is not a Socket::Option");
 
         return setsockopt(context, sockopt.level(context), sockopt.optname(context), sockopt.data(context));
     }
 
-    @JRubyMethod
     public IRubyObject setsockopt(ThreadContext context, IRubyObject _level, IRubyObject _opt, IRubyObject val) {
+        int intLevel = SocketUtils.levelToInt(context, _level);
+        int optname = SocketUtils.optnameToInt(context, intLevel, _opt);
+        int fd = nativeSockoptFd();
+
+        if (fd >= 0 && !jdkEmulatedOption(intLevel, optname)) {
+            ByteList data = sockoptData(context, val);
+            try {
+                UnixDomainNative.setSockopt(fd, intLevel, optname, data.unsafeBytes(), data.begin(), data.realSize());
+            } catch (UnixDomainNative.NativeException ne) {
+                throw context.runtime.newErrnoFromInt(ne.errno, "setsockopt(2)");
+            }
+            return asFixnum(context, 0);
+        }
+
+        return jdkSetsockopt(context, _level, _opt, val);
+    }
+
+    /** The real fd for native getsockopt/setsockopt, or -1 to use the JDK path. */
+    private int nativeSockoptFd() {
+        if (!UnixDomainNative.hasSockopt() || (sockBits() & SOCK_NATIVE_FD) == 0) return -1;
+        return getOpenFileChecked().fd().realFileno;
+    }
+
+    /**
+     * Options JRuby implements on top of java.nio rather than as the plain
+     * kernel option: SO_RCVTIMEO/SO_SNDTIMEO (mapped to the socket timeout),
+     * SO_ERROR (connect errors java.nio consumes itself) and IP_ADD_MEMBERSHIP
+     * (MulticastStateManager's DatagramChannel#join).
+     */
+    private static boolean jdkEmulatedOption(int level, int optname) {
+        if (level == SocketLevel.SOL_SOCKET.intValue()) {
+            return optname == SocketOption.SO_RCVTIMEO.intValue() || optname == SocketOption.SO_SNDTIMEO.intValue()
+                    || optname == SocketOption.SO_ERROR.intValue();
+        }
+        return level == IPProto.IPPROTO_IP.intValue() && optname == MulticastStateManager.IP_ADD_MEMBERSHIP;
+    }
+
+    /** setsockopt value as CRuby packs it: a Fixnum or true/false as an int, anything else through #to_str. */
+    @CRuby(value = "bsock_setsockopt", file = "ext/socket/basicsocket.c", note = "value conversion")
+    private static ByteList sockoptData(ThreadContext context, IRubyObject val) {
+        if (val instanceof RubyFixnum) return Option.packInt(toInt(context, val));
+        if (val == context.tru || val == context.fals) return Option.packInt(val.isTrue() ? 1 : 0);
+        return val.convertToString().getByteList();
+    }
+
+    /** The family a Socket::Option from this socket reports. */
+    protected ProtocolFamily optionFamily() {
+        if ((sockBits() & SOCK_UNIX) != 0) return ProtocolFamily.PF_UNIX;
+        InetSocketAddress local = getInetSocketAddress();
+        return local != null && local.getAddress() instanceof Inet6Address ? ProtocolFamily.PF_INET6 : ProtocolFamily.PF_INET;
+    }
+
+    private IRubyObject jdkSetsockopt(ThreadContext context, IRubyObject _level, IRubyObject _opt, IRubyObject val) {
         Ruby runtime = context.runtime;
 
         SocketLevel level = SocketUtils.levelFromArg(context, _level);
@@ -674,10 +895,42 @@ public class RubyBasicSocket extends RubyIO {
                 Sockaddr.pack_sockaddr_un(context, UnixDomain.pathOf(getUnixRemoteSocket(context)));
     }
 
-    @JRubyMethod(name = "getpeereid", notImplemented = true)
-    public IRubyObject getpeereid(ThreadContext context) {
-        throw context.runtime.newNotImplementedError("getpeereid not implemented");
+    @Override
+    @JRubyMethod(name = "ioctl", required = 1, optional = 1, checkArity = false)
+    public IRubyObject ioctl(ThreadContext context, IRubyObject[] args) {
+        if (args.length != 2 || !(args[1] instanceof RubyString str)) return super.ioctl(context, args);
+
+        int fd = getOpenFileChecked().fd().realFileno;
+        if (fd < 0 || !UnixDomainNative.hasIoctl()) return super.ioctl(context, args);
+
+        str.modify();
+        ByteList bytes = str.getByteList();
+        try {
+            return asFixnum(context, UnixDomainNative.ioctl(fd, toLong(context, args[0]),
+                    bytes.unsafeBytes(), bytes.begin(), bytes.realSize()));
+        } catch (UnixDomainNative.NativeException ne) {
+            throw context.runtime.newErrnoFromInt(ne.errno, "ioctl");
+        }
     }
+
+    /**
+     * [euid, egid] of the peer, from the kernel's SO_PEERCRED (struct ucred:
+     * pid, uid, gid) as MRI does on Linux.
+     */
+    @JRubyMethod(name = "getpeereid")
+    public IRubyObject getpeereid(ThreadContext context) {
+        int fd = nativeSockoptFd();
+        if (fd < 0 || !Platform.IS_LINUX) throw context.runtime.newNotImplementedError("getpeereid needs native socket access on Linux");
+        try {
+            byte[] cred = UnixDomainNative.getSockopt(fd, SocketLevel.SOL_SOCKET.intValue(), SO_PEERCRED);
+            ByteBuffer buf = ByteBuffer.wrap(cred).order(ByteOrder.nativeOrder());
+            return newArray(context, asFixnum(context, buf.getInt(4)), asFixnum(context, buf.getInt(8)));
+        } catch (UnixDomainNative.NativeException ne) {
+            throw context.runtime.newErrnoFromInt(ne.errno, "getsockopt(2)");
+        }
+    }
+
+    private static final int SO_PEERCRED = 17; // Linux <asm-generic/socket.h>
 
     @JRubyMethod
     public IRubyObject local_address(ThreadContext context) {
@@ -685,11 +938,26 @@ public class RubyBasicSocket extends RubyIO {
 
         if (address != null) {
             SocketType socketType = SocketType.forChannel(getChannel());
-            return new Addrinfo(context.runtime, Access.getClass(context, "Addrinfo"), address, socketType.getSocketType(), socketType);
+            return Addrinfo.socketAddress(context.runtime, Access.getClass(context, "Addrinfo"), address, socketType.getSocketType(), socketType);
         }
 
         SocketAddress unix = getUnixSocketAddress();
+        if (unix == null) {
+            InetSocketAddress unbound = unboundInetAddress();
+            if (unbound != null) {
+                SocketType socketType = SocketType.forChannel(getChannel());
+                return Addrinfo.socketAddress(context.runtime, Access.getClass(context, "Addrinfo"), unbound, socketType.getSocketType(), socketType);
+            }
+        }
         return Addrinfo.unix(context, Access.getClass(context, "Addrinfo"), newString(context, UnixDomain.pathOf(unix)));
+    }
+
+    /**
+     * The wildcard address an inet socket reports before bind or connect; null if this isn't one. Only RubySocket
+     * can be unbound, so only it overrides this.
+     */
+    protected InetSocketAddress unboundInetAddress() {
+        return null;
     }
 
     @JRubyMethod
@@ -698,7 +966,7 @@ public class RubyBasicSocket extends RubyIO {
 
         if (address != null) {
             SocketType socketType = SocketType.forChannel(getChannel());
-            return new Addrinfo(context.runtime, Access.getClass(context, "Addrinfo"), address, socketType.getSocketType(), socketType);
+            return Addrinfo.socketAddress(context.runtime, Access.getClass(context, "Addrinfo"), address, socketType.getSocketType(), socketType);
         }
 
         SocketAddress unix = getUnixRemoteSocket(context);
@@ -768,15 +1036,115 @@ public class RubyBasicSocket extends RubyIO {
 
         // shutdown half
         int how = closeHalf == OpenFile.READABLE ? 0 : 1;
-        shutdownInternal(context, fptr, how);
+        shutdownInternal(context, fptr, how, true);
 
         return context.nil;
     }
 
-    @JRubyMethod(rest = true, notImplemented = true)
-    public IRubyObject sendmsg(ThreadContext context, IRubyObject[] args) {
-        throw context.runtime.newNotImplementedError("sendmsg is not implemented");
+    @JRubyMethod(name = "__sendmsg_native", required = 6, visibility = Visibility.PRIVATE)
+    public IRubyObject sendmsgNative(ThreadContext context, IRubyObject[] args) {
+        ByteList mesg = args[0].convertToString().getByteList();
+        int flags = flagsArg(context, args[1]);
+        byte[] dest = args[2].isNil() ? null : args[2].convertToString().getBytes();
+        boolean nonblock = args[4].isTrue();
+        boolean exception = args[5].isTrue();
+
+        java.util.List<UnixDomainNative.Cmsg> controls = new java.util.ArrayList<>();
+        for (IRubyObject entry : ((RubyArray<?>) args[3]).toJavaArray(context)) {
+            RubyArray<?> c = (RubyArray<?>) entry;
+            controls.add(new UnixDomainNative.Cmsg(toInt(context, c.eltOk(0)), toInt(context, c.eltOk(1)),
+                    c.eltOk(2).convertToString().getBytes()));
+        }
+
+        OpenFile fptr = getOpenFileChecked();
+        int fd = msgFd(context, fptr, "sendmsg");
+        while (true) {
+            try {
+                return asFixnum(context, UnixDomainNative.sendMsg(fd, mesg.unsafeBytes(), mesg.begin(), mesg.realSize(),
+                        dest, controls, flags | UnixDomainNative.MSG_DONTWAIT));
+            } catch (UnixDomainNative.NativeException ne) {
+                if (ne.errno != UnixDomainNative.EAGAIN) throw context.runtime.newErrnoFromInt(ne.errno, "sendmsg(2)");
+                if (nonblock) {
+                    if (!exception) return Convert.asSymbol(context, "wait_writable");
+                    throw context.runtime.newErrnoEAGAINWritableError("sendmsg(2) would block");
+                }
+                waitFd(context, fd, UnixDomainNative.POLLOUT);
+            }
+        }
     }
+
+    /**
+     * recvmsg(2): [data, sender Addrinfo, msg_flags, [[level, type, data], ...]],
+     * nil at a stream socket's EOF, or :wait_readable.
+     */
+    @JRubyMethod(name = "__recvmsg_native", required = 5, visibility = Visibility.PRIVATE)
+    public IRubyObject recvmsgNative(ThreadContext context, IRubyObject[] args) {
+        int flags = flagsArg(context, args[1]);
+        int controlLen = args[2].isNil() ? 4096 : toInt(context, args[2]);
+        boolean nonblock = args[3].isTrue();
+        boolean exception = args[4].isTrue();
+        boolean dgram = (sockBits() & SOCK_DGRAM) != 0;
+        int len = args[0].isNil() ? 4096 : toInt(context, args[0]);
+        if (len < 0) throw argumentError(context, "negative length " + len + " given");
+        boolean probe = args[0].isNil() && dgram;
+
+        OpenFile fptr = getOpenFileChecked();
+        int fd = msgFd(context, fptr, "recvmsg");
+        UnixDomainNative.RecvMsgResult r;
+        while (true) {
+            int callFlags = flags | UnixDomainNative.MSG_DONTWAIT
+                    | (probe ? UnixDomainNative.MSG_PEEK | UnixDomainNative.MSG_TRUNC : 0);
+            try {
+                r = UnixDomainNative.recvMsg(fd, len, controlLen, callFlags);
+            } catch (UnixDomainNative.NativeException ne) {
+                if (ne.errno != UnixDomainNative.EAGAIN) throw context.runtime.newErrnoFromInt(ne.errno, "recvmsg(2)");
+                if (nonblock) {
+                    if (!exception) return Convert.asSymbol(context, "wait_readable");
+                    throw context.runtime.newErrnoEAGAINReadableError("recvmsg(2) would block");
+                }
+                waitFd(context, fd, UnixDomainNative.POLLIN);
+                continue;
+            }
+            if (probe) {
+                probe = false;
+                if (r.n() > len) len = (int) r.n();
+                continue;
+            }
+            break;
+        }
+
+        if (r.n() == 0 && len > 0 && !dgram) return context.nil;
+
+        Sock sock = dgram ? Sock.SOCK_DGRAM : Sock.SOCK_STREAM;
+        RubyClass addrinfoClass = Access.getClass(context, "Addrinfo");
+        Addrinfo sender;
+        if (r.name().length == 0) {
+            sender = new Addrinfo(context.runtime, addrinfoClass, null, sock, SocketType.forChannel(getChannel()));
+        } else {
+            try {
+                SocketAddress from = Sockaddr.sockaddrFromBytes(context, r.name());
+                SocketType socketType = SocketType.forChannel(getChannel());
+                sender = from instanceof InetSocketAddress inet ?
+                        Addrinfo.socketAddress(context.runtime, addrinfoClass, inet, sock, socketType) :
+                        new Addrinfo(context.runtime, addrinfoClass, from, sock, socketType);
+            } catch (IOException e) {
+                throw context.runtime.newIOErrorFromException(e);
+            }
+        }
+
+        RubyArray<?> controls = newArray(context);
+        for (UnixDomainNative.Cmsg c : r.controls()) {
+            controls.append(context, newArray(context, asFixnum(context, c.level()), asFixnum(context, c.type()),
+                    newString(context, new ByteList(c.data(), false))));
+        }
+
+        return newArray(context, newString(context, new ByteList(r.data(), false)), sender,
+                asFixnum(context, r.flags()), controls);
+    }
+
+    /**
+     * Receive one datagram, blocking, so that Thread#kill can interrupt it: a nonblocking receive plus waitFd.
+     */
 
     @JRubyMethod(rest = true, notImplemented = true)
     public IRubyObject sendmsg_nonblock(ThreadContext context, IRubyObject[] args) {
@@ -797,6 +1165,37 @@ public class RubyBasicSocket extends RubyIO {
         UnixDomain.waitFd(context, fd, events, -1);
     }
 
+    /** True when recvmsg/sendmsg (and recvfrom built on them) can run natively. */
+    final boolean hasNativeMsg() {
+        return UnixDomainNative.hasScm() && getOpenFileChecked().fd().realFileno >= 0;
+    }
+
+    /**
+     * Socket#recvfrom(_nonblock) as in MRI: [mesg, sender Addrinfo], nil at a stream EOF, on recvmsg(2) so it works
+     * for every socket type.
+     */
+    final IRubyObject recvfromNative(ThreadContext context, IRubyObject length, IRubyObject flags, IRubyObject outbuf,
+                                     boolean nonblock, boolean exception) {
+        IRubyObject r = recvmsgNative(context, new IRubyObject[] {
+                length, flags == null ? context.nil : flags, asFixnum(context, 0),
+                context.runtime.newBoolean(nonblock), context.runtime.newBoolean(exception) });
+        if (!(r instanceof RubyArray<?> result)) return r;
+        return newArray(context, returnBytes(context, result.eltOk(0).convertToString().getByteList(), outbuf), result.eltOk(1));
+    }
+
+    private int msgFd(ThreadContext context, OpenFile fptr, String op) {
+        int fd = fptr.fd().realFileno;
+        if (fd < 0 || !UnixDomainNative.hasScm()) {
+            throw context.runtime.newNotImplementedError(op + " needs native socket access (--enable-native-access)");
+        }
+        return fd;
+    }
+
+    @JRubyMethod(rest = true, notImplemented = true)
+    public IRubyObject sendmsg(ThreadContext context, IRubyObject[] args) {
+        throw context.runtime.newNotImplementedError("sendmsg is not implemented");
+    }
+
     @JRubyMethod(rest = true, notImplemented = true)
     public IRubyObject recvmsg(ThreadContext context, IRubyObject[] args) {
         throw context.runtime.newNotImplementedError("recvmsg is not implemented");
@@ -805,6 +1204,12 @@ public class RubyBasicSocket extends RubyIO {
     @JRubyMethod(rest = true, notImplemented = true)
     public IRubyObject recvmsg_nonblock(ThreadContext context, IRubyObject[] args) {
         throw context.runtime.newNotImplementedError("recvmsg_nonblock is not implemented");
+    }
+
+    /** True when sendmsg/recvmsg can run natively; socket.rb defines them, and AncillaryData, only then. */
+    @JRubyMethod(name = "__native_msg?", meta = true, visibility = Visibility.PRIVATE)
+    public static IRubyObject native_msg_p(ThreadContext context, IRubyObject self) {
+        return context.runtime.newBoolean(UnixDomainNative.hasScm());
     }
 
     protected ByteList doRead(ThreadContext context, final ByteBuffer buffer) {
@@ -994,6 +1399,9 @@ public class RubyBasicSocket extends RubyIO {
             return Sockaddr.pack_sockaddr_un(context, UnixDomain.pathOf(unix));
         }
 
+        InetSocketAddress unbound = unboundInetAddress();
+        if (unbound != null) return Sockaddr.pack_sockaddr_in(context, unbound);
+
         return Sockaddr.pack_sockaddr_in(context, 0, "0.0.0.0");
     }
 
@@ -1009,43 +1417,38 @@ public class RubyBasicSocket extends RubyIO {
     }
 
     private static IRubyObject shutdownInternal(ThreadContext context, OpenFile fptr, int how) {
-        Channel channel;
+        return shutdownInternal(context, fptr, how, false);
+    }
 
-        switch (how) {
-        case 0:
-            channel = fptr.channel();
+    private static IRubyObject shutdownInternal(ThreadContext context, OpenFile fptr, int how, boolean adjustMode) {
+        if (how < 0 || how > 2) throw argumentError(context, "'how' should be either :SHUT_RD, :SHUT_WR, :SHUT_RDWR");
+
+        int fd = fptr.fd().realFileno;
+        if (fd >= 0 && UnixDomainNative.available()) {
+            if (UnixDomainNative.shutdown(fd, how) < 0 && !adjustMode) {
+                int errno = UnixDomainContext.captureErrno();
+                if (errno != 0) throw context.runtime.newErrnoFromInt(errno, "shutdown(2)");
+            }
+        } else {
+            Channel channel = fptr.channel();
             try {
-                SocketType.forChannel(channel).shutdownInput(channel);
+                if (how != 1) SocketType.forChannel(channel).shutdownInput(channel);
+                if (how != 0) SocketType.forChannel(channel).shutdownOutput(channel);
             } catch (IOException e) {
                 // MRI ignores errors from shutdown()
             }
-
-            fptr.setMode(fptr.getMode() & ~OpenFile.READABLE);
-
-            return RubyFixnum.zero(context.runtime);
-        case 1:
-            channel = fptr.channel();
-            try {
-                SocketType.forChannel(channel).shutdownOutput(channel);
-            } catch (IOException e) {
-                // MRI ignores errors from shutdown()
-            }
-
-            fptr.setMode(fptr.getMode() & ~OpenFile.WRITABLE);
-
-            return RubyFixnum.zero(context.runtime);
-        case 2:
-            shutdownInternal(context, fptr, 0);
-            shutdownInternal(context, fptr, 1);
-
-            return RubyFixnum.zero(context.runtime);
-        default:
-            throw argumentError(context, "'how' should be either :SHUT_RD, :SHUT_WR, :SHUT_RDWR");
         }
+
+        if (adjustMode) {
+            if (how != 1) fptr.setMode(fptr.getMode() & ~OpenFile.READABLE);
+            if (how != 0) fptr.setMode(fptr.getMode() & ~OpenFile.WRITABLE);
+        }
+
+        return RubyFixnum.zero(context.runtime);
     }
 
     public boolean doNotReverseLookup(ThreadContext context) {
-        return context.runtime.isDoNotReverseLookupEnabled() || doNotReverseLookup;
+        return doNotReverseLookup;
     }
 
     protected static ChannelFD newChannelFD(Ruby runtime, Channel channel) {
@@ -1057,6 +1460,19 @@ public class RubyBasicSocket extends RubyIO {
         }
 
         return fd;
+    }
+
+    private volatile boolean reportNonblockDefault = true;
+
+    @Override
+    public boolean getBlocking() {
+        return !reportNonblockDefault && super.getBlocking();
+    }
+
+    @Override
+    public void setBlocking(boolean blocking) {
+        reportNonblockDefault = false;
+        super.setBlocking(blocking);
     }
 
     protected void initSocket(ChannelFD fd) {
@@ -1131,8 +1547,8 @@ public class RubyBasicSocket extends RubyIO {
         IRubyObject ret0 = newString(context, ipV6 ? "AF_INET6" : "AF_INET");
         IRubyObject ret1 = asFixnum(context, addr.getPort());
         IRubyObject ret2;
-        String hostAddress = addr.getAddress().getHostAddress();
-        if (!reverse || doNotReverseLookup(context)) {
+        String hostAddress = SocketUtils.ipString(addr.getAddress());
+        if (!reverse) {
             ret2 = newString(context, normalizeIPv6Address(ipV6, hostAddress));
         } else {
             ret2 = newString(context, addr.getHostName());
