@@ -97,6 +97,7 @@ import org.jruby.util.ByteList;
 import org.jruby.util.MonotonicClock;
 import org.jruby.util.cli.Options;
 import org.jruby.util.io.BlockingIO;
+import org.jruby.ext.socket.UnixDomainNative;
 import org.jruby.util.io.ChannelFD;
 import org.jruby.util.io.OpenFile;
 import org.jruby.util.log.Logger;
@@ -2714,6 +2715,19 @@ public class RubyThread extends RubyObject implements ExecutionContext {
     public int selectReadyOps(Channel channel, OpenFile fptr, int ops, long timeout) {
         // Use selectables but only if they're not associated with a file (which has odd select semantics)
         ChannelFD fd = fptr == null ? null : fptr.fd();
+        int nativeFd;
+        if (fd != null && fd.chNative != null && channel == fd.chSelect
+                && (nativeFd = fd.chNative.getFD()) >= 0 && UnixDomainNative.hasPoll()) {
+            short events = ops == SelectionKey.OP_READ || ops == SelectionKey.OP_ACCEPT ? UnixDomainNative.POLLIN
+                    : ops == SelectionKey.OP_WRITE || ops == SelectionKey.OP_CONNECT ? UnixDomainNative.POLLOUT : 0;
+            if (events != 0) {
+                if (UnixDomainNative.poll(nativeFd, events, 0) > 0) {
+                    pollThreadEvents();
+                    return ops;
+                }
+                if (timeout == 0) return 0;
+            }
+        }
         if (channel instanceof SelectableChannel selectable && fd != null) {
             // ensure we have fptr locked, but release it to avoid deadlock
             boolean locked = fptr.lock();
