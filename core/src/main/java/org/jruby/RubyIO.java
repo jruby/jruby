@@ -4635,7 +4635,6 @@ public class RubyIO extends RubyObject implements IOEncodable, Closeable, Flusha
             ChannelFD main = new ChannelFD(inChannel, runtime.getPosix(), runtime.getFilenoUtil());
 
             openFile.setFD(main);
-            openFile.setBlocking(runtime, false);
         }
 
         if (openFile.isWritable() && process.hasOutput()) {
@@ -4658,7 +4657,6 @@ public class RubyIO extends RubyObject implements IOEncodable, Closeable, Flusha
                 setInstanceVariable("@tied_io_for_writing", writeIO);
             } else {
                 openFile.setFD(pipe);
-                openFile.setBlocking(runtime, false);
             }
         }
     }
