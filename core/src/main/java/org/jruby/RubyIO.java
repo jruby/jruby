@@ -3479,6 +3479,7 @@ public class RubyIO extends RubyObject implements IOEncodable, Closeable, Flusha
                             if (noException) return asSymbol(context, "wait_readable");
                             throw runtime.newErrnoEAGAINReadableError("read would block");
                         }
+                        if (e != null) throw runtime.newErrnoFromErrno(e, fptr.getPath());
                         return nonblockEOF(runtime, noException);
                     }
                     break;

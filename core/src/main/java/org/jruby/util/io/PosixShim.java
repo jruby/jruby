@@ -161,8 +161,10 @@ public class PosixShim {
             // FIXME: inefficient to recreate ByteBuffer every time
             ByteBuffer buffer = ByteBuffer.wrap(target, offset, length);
             return performRead(fd, buffer, nonblock);
-        } catch (IOException ioe) {
-            setErrno(Helpers.errnoFromException(ioe));
+        } catch (Exception e) {
+            // Like write: NIO's unchecked exceptions (NotYetConnectedException...) become errnos too
+            setErrno(Helpers.errnoFromException(e));
+            error = e;
             return -1;
         }
     }
@@ -176,8 +178,10 @@ public class PosixShim {
             buffer.position(offset);
             buffer.limit(offset + length);
             return performRead(fd, buffer, nonblock);
-        } catch (IOException ioe) {
-            setErrno(Helpers.errnoFromException(ioe));
+        } catch (Exception e) {
+            // Like write: NIO's unchecked exceptions (NotYetConnectedException...) become errnos too
+            setErrno(Helpers.errnoFromException(e));
+            error = e;
             return -1;
         }
     }
