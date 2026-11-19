@@ -137,9 +137,13 @@ public final class UnixFdChannel extends AbstractInterruptibleChannel implements
     // The bare read(2)/write(2) with errno mapping and no begin()/end(): this class's read/write add that, and
     // UnixSocketNativeChannel calls these directly with MSG_DONTWAIT.
     static long rawRead(int fd, ByteBuffer dst) throws IOException {
+        return rawRead(fd, dst, 0);
+    }
+
+    static long rawRead(int fd, ByteBuffer dst, int flags) throws IOException {
         if (!dst.hasRemaining()) return 0;
         try {
-            return UnixDomainNative.read(fd, dst);
+            return UnixDomainNative.read(fd, dst, flags);
         } catch (UnixDomainNative.NativeException e) {
             if (e.errno == UnixDomainNative.EAGAIN) return WOULD_BLOCK;
             throw toIOException(e);
@@ -165,9 +169,13 @@ public final class UnixFdChannel extends AbstractInterruptibleChannel implements
     }
 
     static long rawWrite(int fd, ByteBuffer src) throws IOException {
+        return rawWrite(fd, src, 0);
+    }
+
+    static long rawWrite(int fd, ByteBuffer src, int flags) throws IOException {
         if (!src.hasRemaining()) return 0;
         try {
-            return UnixDomainNative.write(fd, src);
+            return UnixDomainNative.write(fd, src, flags);
         } catch (UnixDomainNative.NativeException e) {
             if (e.errno == UnixDomainNative.EAGAIN) return WOULD_BLOCK;
             throw toIOException(e);

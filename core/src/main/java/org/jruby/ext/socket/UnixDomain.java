@@ -416,8 +416,9 @@ public final class UnixDomain {
         UnixDomainNative.RecvFromResult result;
         while (true) {
             try {
+                // MSG_DONTWAIT: wait in waitReadable, which Thread#kill can interrupt, not in the syscall
                 result = UnixDomainContext.blocking(context, fd, "recvfrom",
-                        () -> UnixDomainNative.recvFrom(fd, len));
+                        () -> UnixDomainNative.recvFrom(fd, len, UnixDomainNative.MSG_DONTWAIT));
                 break;
             } catch (Exception e) {
                 int errno = UnixDomainContext.lastErrno(context);

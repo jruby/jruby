@@ -141,8 +141,13 @@ public final class UnixDomainNative {
 
     /** recvfrom(2) of at most len bytes, with the sender's unix path. */
     public static RecvFromResult recvFrom(int fd, int len) throws NativeException {
+        return recvFrom(fd, len, 0);
+    }
+
+    /** recvfrom(2) with flags, e.g. MSG_DONTWAIT so the call never blocks. */
+    public static RecvFromResult recvFrom(int fd, int len, int flags) throws NativeException {
         require(BIT_DGRAM, "recvfrom");
-        return BACKEND.recvFrom(fd, len);
+        return BACKEND.recvFrom(fd, len, flags);
     }
 
     /**
@@ -198,14 +203,24 @@ public final class UnixDomainNative {
      * position by the bytes read. Returns the count; 0 at EOF.
      */
     public static long read(int fd, ByteBuffer dst) throws NativeException {
+        return read(fd, dst, 0);
+    }
+
+    /** read(fd, dst) as recv(2) with flags, e.g. MSG_DONTWAIT so the call never blocks; 0 is a plain read(2). */
+    public static long read(int fd, ByteBuffer dst, int flags) throws NativeException {
         require(BIT_FFM, "read");
-        return BACKEND.read(fd, dst);
+        return BACKEND.read(fd, dst, flags);
     }
 
     /** write(2) of src's remaining bytes (heap or direct), advancing its position. */
     public static long write(int fd, ByteBuffer src) throws NativeException {
+        return write(fd, src, 0);
+    }
+
+    /** write(fd, src) as send(2) with flags, e.g. MSG_DONTWAIT so the call never blocks; 0 is a plain write(2). */
+    public static long write(int fd, ByteBuffer src, int flags) throws NativeException {
         require(BIT_FFM, "write");
-        return BACKEND.write(fd, src);
+        return BACKEND.write(fd, src, flags);
     }
 
     /**
@@ -245,12 +260,12 @@ public final class UnixDomainNative {
 
     public static int sendIo(int sockFd, int passFd) throws NativeException {
         require(BIT_SCM, "sendmsg");
-        return BACKEND.sendIo(sockFd, passFd);
+        return BACKEND.sendIo(sockFd, passFd, MSG_DONTWAIT);
     }
 
     public static int recvIo(int sockFd) throws NativeException {
         require(BIT_SCM, "recvmsg");
-        return BACKEND.recvIo(sockFd, MSG_CMSG_CLOEXEC);
+        return BACKEND.recvIo(sockFd, MSG_CMSG_CLOEXEC | MSG_DONTWAIT);
     }
 
     /** One control message: cmsg_level, cmsg_type and its data bytes. */
@@ -318,7 +333,7 @@ public final class UnixDomainNative {
         long sendTo(int fd, byte[] data, int off, int len, String destPath) throws NativeException { throw unavailable("sendto"); }
         byte[] recv(int fd, int len, int flags) throws NativeException { throw unavailable("recv"); }
         long send(int fd, byte[] data, int off, int len, int flags) throws NativeException { throw unavailable("send"); }
-        RecvFromResult recvFrom(int fd, int len) throws NativeException { throw unavailable("recvfrom"); }
+        RecvFromResult recvFrom(int fd, int len, int flags) throws NativeException { throw unavailable("recvfrom"); }
         int socketType(int fd) { return -1; }
         byte[] getSockopt(int fd, int level, int optname) throws NativeException { throw unavailable("getsockopt"); }
         void setSockopt(int fd, int level, int optname, byte[] data, int off, int len) throws NativeException { throw unavailable("setsockopt"); }
@@ -326,14 +341,14 @@ public final class UnixDomainNative {
         int poll(int fd, short events, int timeoutMs) { return 1; } // callers check hasPoll() first
         int ioctl(int fd, long request, byte[] data, int off, int len) throws NativeException { throw unavailable("ioctl"); }
         int close(int fd) { return -1; }
-        long read(int fd, ByteBuffer dst) throws NativeException { throw unavailable("read"); }
-        long write(int fd, ByteBuffer src) throws NativeException { throw unavailable("write"); }
+        long read(int fd, ByteBuffer dst, int flags) throws NativeException { throw unavailable("read"); }
+        long write(int fd, ByteBuffer src, int flags) throws NativeException { throw unavailable("write"); }
         int shutdown(int fd, int how) { return -1; }
         String pathOf(int fd) throws NativeException { throw unavailable("getsockname"); }
         String peerPathOf(int fd) throws NativeException { throw unavailable("getpeername"); }
         int getFlags(int fd) throws NativeException { throw unavailable("fcntl"); }
         void setFlags(int fd, int flags) throws NativeException { throw unavailable("fcntl"); }
-        int sendIo(int sockFd, int passFd) throws NativeException { throw unavailable("sendmsg"); }
+        int sendIo(int sockFd, int passFd, int flags) throws NativeException { throw unavailable("sendmsg"); }
         int recvIo(int sockFd, int flags) throws NativeException { throw unavailable("recvmsg"); }
         long sendMsg(int fd, byte[] data, int off, int len, byte[] dest,
                      java.util.List<Cmsg> controls, int flags) throws NativeException { throw unavailable("sendmsg"); }
