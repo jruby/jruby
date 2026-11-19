@@ -324,14 +324,14 @@ final class UnixDomainFFM extends UnixDomainNative.Backend {
     }
 
     @Override
-    RecvFromResult recvFrom(int fd, int len) throws NativeException {
+    RecvFromResult recvFrom(int fd, int len, int flags) throws NativeException {
         MemorySegment capState = ERRNO_STATE.get();
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment buf = arena.allocate(Math.max(len, 1));
             MemorySegment sun = arena.allocate(2 + SUN_PATH);
             MemorySegment addrlen = arena.allocate(C_INT);
             addrlen.set(C_INT, 0, 2 + SUN_PATH);
-            long rc = (long) mhRecvfrom.invokeExact(capState, fd, buf, (long) len, 0, sun, addrlen);
+            long rc = (long) mhRecvfrom.invokeExact(capState, fd, buf, (long) len, flags, sun, addrlen);
             if (rc < 0) throw new NativeException("recvfrom", (int) rc, errnoOf(capState));
             byte[] bytes = new byte[(int) Math.min(rc, len)];
             MemorySegment.copy(buf, C_BYTE, 0, bytes, 0, bytes.length);
@@ -450,17 +450,17 @@ final class UnixDomainFFM extends UnixDomainNative.Backend {
     }
 
     @Override
-    long read(int fd, ByteBuffer dst) throws NativeException {
+    long read(int fd, ByteBuffer dst, int flags) throws NativeException {
         int remaining = dst.remaining();
         if (remaining == 0) return 0;
 
         long n;
         if (dst.isDirect()) {
-            n = rawRead(fd, MemorySegment.ofBuffer(dst), remaining);
+            n = rawRead(fd, MemorySegment.ofBuffer(dst), remaining, flags);
             if (n > 0) dst.position(dst.position() + (int) n);
         } else {
             MemorySegment tmp = scratch(remaining);
-            n = rawRead(fd, tmp, remaining);
+            n = rawRead(fd, tmp, remaining, flags);
             if (n > 0) {
                 if (dst.hasArray()) {
                     int off = dst.arrayOffset() + dst.position();
@@ -477,13 +477,13 @@ final class UnixDomainFFM extends UnixDomainNative.Backend {
     }
 
     @Override
-    long write(int fd, ByteBuffer src) throws NativeException {
+    long write(int fd, ByteBuffer src, int flags) throws NativeException {
         int remaining = src.remaining();
         if (remaining == 0) return 0;
 
         long n;
         if (src.isDirect()) {
-            n = rawWrite(fd, MemorySegment.ofBuffer(src), remaining);
+            n = rawWrite(fd, MemorySegment.ofBuffer(src), remaining, flags);
         } else {
             MemorySegment tmp = scratch(remaining);
             if (src.hasArray()) {
@@ -496,16 +496,18 @@ final class UnixDomainFFM extends UnixDomainNative.Backend {
                 src.position(startPos);
                 MemorySegment.copy(bytes, 0, tmp, C_BYTE, 0, remaining);
             }
-            n = rawWrite(fd, tmp, remaining);
+            n = rawWrite(fd, tmp, remaining, flags);
         }
         if (n > 0) src.position(src.position() + (int) n);
         return n;
     }
 
-    private long rawRead(int fd, MemorySegment buf, long count) throws NativeException {
+    private long rawRead(int fd, MemorySegment buf, long count, int flags) throws NativeException {
         MemorySegment capState = ERRNO_STATE.get();
         try {
-            long rc = (long) mhRead.invokeExact(capState, fd, buf, count);
+            long rc = flags != 0 && mhRecvfrom != null
+                    ? (long) mhRecvfrom.invokeExact(capState, fd, buf, count, flags, MemorySegment.NULL, MemorySegment.NULL)
+                    : (long) mhRead.invokeExact(capState, fd, buf, count);
             if (rc < 0) throw new NativeException("read", (int) rc, errnoOf(capState));
             return rc;
         } catch (NativeException e) {
@@ -515,10 +517,12 @@ final class UnixDomainFFM extends UnixDomainNative.Backend {
         }
     }
 
-    private long rawWrite(int fd, MemorySegment buf, long count) throws NativeException {
+    private long rawWrite(int fd, MemorySegment buf, long count, int flags) throws NativeException {
         MemorySegment capState = ERRNO_STATE.get();
         try {
-            long rc = (long) mhWrite.invokeExact(capState, fd, buf, count);
+            long rc = flags != 0 && mhSendto != null
+                    ? (long) mhSendto.invokeExact(capState, fd, buf, count, flags, MemorySegment.NULL, 0)
+                    : (long) mhWrite.invokeExact(capState, fd, buf, count);
             if (rc < 0) throw new NativeException("write", (int) rc, errnoOf(capState));
             return rc;
         } catch (NativeException e) {
@@ -608,7 +612,7 @@ final class UnixDomainFFM extends UnixDomainNative.Backend {
     }
 
     @Override
-    int sendIo(int sockFd, int passFd) throws NativeException {
+    int sendIo(int sockFd, int passFd, int flags) throws NativeException {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment payload = arena.allocate(1);
             payload.set(C_BYTE, 0, (byte) 0);
@@ -630,7 +634,7 @@ final class UnixDomainFFM extends UnixDomainNative.Backend {
             msg.set(C_LONG, 40, cmsgLen);
             msg.set(C_INT, 48, 0);
             MemorySegment capState = arena.allocate(CAPTURE_LAYOUT);
-            long rc = (long) mhSendmsg.invokeExact(capState, sockFd, msg, 0);
+            long rc = (long) mhSendmsg.invokeExact(capState, sockFd, msg, flags);
             if (rc < 0) throw new NativeException("sendmsg", (int) rc, errnoOf(capState));
             return (int) rc;
         } catch (NativeException e) {

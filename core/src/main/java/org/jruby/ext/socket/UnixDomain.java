@@ -410,7 +410,7 @@ public final class UnixDomain {
         while (true) {
             try {
                 result = UnixDomainContext.blocking(context, fd, "recvfrom",
-                        () -> UnixDomainNative.recvFrom(fd, len));
+                        () -> UnixDomainNative.recvFrom(fd, len, UnixDomainNative.MSG_DONTWAIT));
                 break;
             } catch (Exception e) {
                 int errno = UnixDomainContext.lastErrno(context);

@@ -34,15 +34,12 @@ public final class UnixSocketNativeChannel implements ReadableByteChannel, Writa
     @Override
     public int read(ByteBuffer dst) throws IOException {
         if (!isOpen()) throw new ClosedChannelException();
-        // EAGAIN is possible: this fd is normally blocking, but recv_nonblock/
-        // read_nonblock flip the owning SocketChannel (and so the shared fd)
-        // non-blocking around the call. It used to surface as IOError.
-        return UnixFdChannel.readResult(UnixFdChannel.rawRead(fd, dst));
+        return UnixFdChannel.readResult(UnixFdChannel.rawRead(fd, dst, UnixDomainNative.MSG_DONTWAIT));
     }
 
     @Override
     public int write(ByteBuffer src) throws IOException {
         if (!isOpen()) throw new ClosedChannelException();
-        return UnixFdChannel.writeResult(UnixFdChannel.rawWrite(fd, src));
+        return UnixFdChannel.writeResult(UnixFdChannel.rawWrite(fd, src, UnixDomainNative.MSG_DONTWAIT));
     }
 }
