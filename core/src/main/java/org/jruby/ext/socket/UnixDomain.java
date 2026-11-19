@@ -9,15 +9,26 @@ import org.jruby.util.ByteList;
 import org.jruby.util.io.FilenoUtil;
 import org.jruby.util.io.OpenFile;
 
+import com.headius.backport9.modules.Modules;
+
+import java.io.FileDescriptor;
 import java.io.IOException;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
 import java.net.ProtocolFamily;
 import java.net.SocketAddress;
 import java.net.StandardProtocolFamily;
 import java.net.UnixDomainSocketAddress;
+import java.nio.ByteBuffer;
 import java.nio.channels.Channel;
 import java.nio.channels.NetworkChannel;
+import java.nio.channels.SelectionKey;
+import java.nio.channels.Selector;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
+import java.nio.channels.spi.SelectorProvider;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -174,18 +185,21 @@ public final class UnixDomain {
     }
 
     /**
-     * A connected pair of unix sockets of the given type (SOCK_STREAM, SOCK_DGRAM or SOCK_SEQPACKET) --
-     * UNIXSocket.pair and Socket.socketpair.
-     *
-     * A stream pair is JDK channels when possible, so java.nio Selectors (nio4r, Action Cable) can use them. The
-     * JDK pair is skipped when the temp dir is missing, read-only or too deep for a socket path, when the thread
-     * is interrupted, or when the JDK's fd isn't reachable (send_io and SO_KEEPALIVE need it); then FFM
-     * socketpair(2) gives {@link UnixFdChannel}s, and without native access jnr's socketpair(2) is the last resort.
-     *
-     * JEP-380 has no unix datagram or seqpacket sockets, so those pairs need FFM socketpair(2).
+     * A connected pair of unix sockets of the given type (SOCK_STREAM, SOCK_DGRAM or SOCK_SEQPACKET), for
+     * UNIXSocket.pair and Socket.socketpair. JDK channels when possible, so java.nio Selectors (nio4r) can use
+     * them: socketpair(2) fds wrapped in the JDK's SocketChannel ({@link FdWrap}), else for a stream pair a
+     * temporary-path pair. Otherwise FFM socketpair(2) gives {@link UnixFdChannel}s, and without native access a
+     * stream pair falls back to jnr's socketpair(2).
      */
     public static Channel[] pair(int type) throws IOException {
         if (type == UnixDomainNative.SOCK_STREAM) {
+            if (FdWrap.ready()) {
+                try {
+                    return wrappedPair();
+                } catch (IOException e) {
+                    // fall back below
+                }
+            }
             if (RealFd.AVAILABLE) {
                 try {
                     return jdkPair();
@@ -226,6 +240,113 @@ public final class UnixDomain {
         } catch (IOException | UnsupportedOperationException e) {
             return false;
         }
+    }
+
+    /**
+     * Wraps socketpair(2) fds in the JDK's own SocketChannel, as ServerSocketChannelImpl.accept wraps an accepted
+     * fd. The constructor is JDK-internal, so it is looked up once and used only after a probe pair has carried a
+     * byte each way and passed a Selector. If any of that fails, pairs fall back, and {@link #fdWrapStatus} says why.
+     */
+    private static final class FdWrap {
+        static final MethodHandle NEW_FD;
+        static final MethodHandle NEW_CHANNEL;
+        static final String FAULT;
+        static volatile String tripped;
+
+        static {
+            MethodHandle newFd = null, newChannel = null;
+            String fault;
+            try {
+                if (!UnixDomainNative.hasPair()) throw new UnsupportedOperationException("no native socketpair(2)");
+                MethodHandles.Lookup lookup = MethodHandles.lookup();
+                Class<?> ioUtil = Class.forName("sun.nio.ch.IOUtil");
+                Class<?> channelImpl = Class.forName("sun.nio.ch.SocketChannelImpl");
+                Method newFdMethod = ioUtil.getDeclaredMethod("newFD", int.class);
+                Constructor<?> ctor = channelImpl.getDeclaredConstructor(
+                        SelectorProvider.class, ProtocolFamily.class, FileDescriptor.class, SocketAddress.class);
+                if (!Modules.trySetAccessible(newFdMethod, UnixDomain.class)
+                        || !Modules.trySetAccessible(ctor, UnixDomain.class)) {
+                    throw new IllegalAccessException("sun.nio.ch is not open to JRuby");
+                }
+                newFd = lookup.unreflect(newFdMethod);
+                newChannel = lookup.unreflectConstructor(ctor);
+                fault = roundTrip(newFd, newChannel);
+            } catch (Throwable t) {
+                fault = t.toString();
+            }
+            NEW_FD = newFd;
+            NEW_CHANNEL = newChannel;
+            FAULT = fault;
+        }
+
+        static boolean ready() {
+            return FAULT == null && tripped == null;
+        }
+
+        // The probe rung: a wrapped pair must carry a byte each way, register with a Selector and report ready.
+        private static String roundTrip(MethodHandle newFd, MethodHandle newChannel) throws Throwable {
+            SocketChannel[] pair = wrap(newFd, newChannel, UnixDomainNative.pair(UnixDomainNative.SOCK_STREAM));
+            try (SocketChannel a = pair[0]; SocketChannel b = pair[1]; Selector selector = Selector.open()) {
+                if (FilenoUtil.isFake(FilenoUtil.filenoFrom(a))) return "wrapped channel has no real fd";
+                ByteBuffer one = ByteBuffer.allocate(1);
+                a.write(ByteBuffer.wrap(new byte[] { 1 }));
+                if (b.read(one) != 1) return "byte did not arrive";
+                b.configureBlocking(false);
+                b.register(selector, SelectionKey.OP_READ);
+                a.write(ByteBuffer.wrap(new byte[] { 2 }));
+                if (selector.select(1000) != 1) return "selector did not report the pair ready";
+                return null;
+            }
+        }
+
+        static SocketChannel[] wrap(MethodHandle newFd, MethodHandle newChannel, int[] fds) throws Throwable {
+            SocketChannel a = null;
+            try {
+                a = wrapOne(newFd, newChannel, fds[0]);
+                return new SocketChannel[] { a, wrapOne(newFd, newChannel, fds[1]) };
+            } catch (Throwable t) {
+                if (a != null) closeQuietly(a);
+                else UnixDomainNative.close(fds[0]);
+                UnixDomainNative.close(fds[1]);
+                throw t;
+            }
+        }
+
+        private static SocketChannel wrapOne(MethodHandle newFd, MethodHandle newChannel, int fd) throws Throwable {
+            FileDescriptor fdObj = (FileDescriptor) newFd.invoke(fd);
+            return (SocketChannel) newChannel.invoke(SelectorProvider.provider(), UNIX, fdObj, UNNAMED_ADDRESS);
+        }
+    }
+
+    private static final UnixDomainSocketAddress UNNAMED_ADDRESS = UnixDomainSocketAddress.of("");
+
+    /**
+     * "proven" when stream pairs wrap socketpair(2) fds in JDK channels, else why they don't.
+     */
+    public static String fdWrapStatus() {
+        if (FdWrap.FAULT != null) return FdWrap.FAULT;
+        String tripped = FdWrap.tripped;
+        return tripped == null ? "proven" : tripped;
+    }
+
+    private static SocketChannel[] wrappedPair() throws IOException {
+        int[] fds;
+        try {
+            fds = UnixDomainNative.pair(UnixDomainNative.SOCK_STREAM);
+        } catch (UnixDomainNative.NativeException e) {
+            throw new IOException(e.getMessage(), e);
+        }
+        SocketChannel[] pair;
+        try {
+            pair = FdWrap.wrap(FdWrap.NEW_FD, FdWrap.NEW_CHANNEL, fds);
+        } catch (Throwable t) {
+            // The probe passed but a real wrap failed: latch the fault so later pairs skip this rung.
+            FdWrap.tripped = t.toString();
+            throw new IOException(t);
+        }
+        UNNAMED.add(pair[0]);
+        UNNAMED.add(pair[1]);
+        return pair;
     }
 
     // Bind a server in a private temp directory, connect to it, accept, and remove the path and directory again.
