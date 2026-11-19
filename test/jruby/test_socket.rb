@@ -736,6 +736,25 @@ class UNIXSocketTests < Test::Unit::TestCase
         sock2&.close
       end
 
+      # A UNIX DGRAM pair has no fallback for its nonblocking reads and poll(2) waits
+      def test_dgram_socketpair_reads
+        omit "UNIX DGRAM socketpair needs the FFM backend" unless org.jruby.ext.socket.UnixDomainNative.hasPair
+        s1, s2 = Socket.pair(:UNIX, :DGRAM)
+        assert_equal :wait_readable, s2.read_nonblock(5, exception: false)
+
+        s1.send("abc", 0)
+        assert_equal [[s2], [], []], IO.select([s2], nil, nil, 2)
+        assert_equal "abc", s2.read_nonblock(5)
+
+        thread = Thread.new { s2.read(4) }
+        Thread.pass until thread.stop?
+        s1.send("late", 0)
+        assert_equal "late", thread.value
+      ensure
+        s1&.close
+        s2&.close
+      end
+
       def test_recv_nonblock
         pending_hangs_on_macos_aarch64
         s1, s2 = UNIXSocket.pair(Socket::SOCK_DGRAM)
