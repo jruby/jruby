@@ -190,6 +190,10 @@ describe "Socket.pair" do
         @s2.read_nonblock(5, exception: false).should == :wait_readable
       end
 
+      it 'is not readable for IO.select while no message is queued' do
+        IO.select([@s2], nil, nil, 0).should == nil
+      end
+
       it 'is readable for IO.select once a message is queued' do
         @s1.send("abc", 0)
         IO.select([@s2], nil, nil, 2).should == [[@s2], [], []]

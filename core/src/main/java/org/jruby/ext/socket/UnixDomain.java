@@ -195,7 +195,7 @@ public final class UnixDomain {
         if (type == UnixDomainNative.SOCK_STREAM) {
             if (FdWrap.ready()) {
                 try {
-                    return wrappedPair();
+                    return wrappedPair(UnixDomainNative.SOCK_STREAM);
                 } catch (IOException e) {
                     // fall back below
                 }
@@ -209,6 +209,12 @@ public final class UnixDomain {
             }
         } else if (!UnixDomainNative.hasPair()) {
             throw new UnsupportedOperationException("a non-stream socketpair needs native access");
+        } else if (FdWrap.ready()) {
+            try {
+                return wrappedPair(type);
+            } catch (IOException e) {
+                // fall back below
+            }
         }
         if (UnixDomainNative.hasPair()) {
             int[] fds = null;
@@ -329,10 +335,10 @@ public final class UnixDomain {
         return tripped == null ? "proven" : tripped;
     }
 
-    private static SocketChannel[] wrappedPair() throws IOException {
+    private static SocketChannel[] wrappedPair(int type) throws IOException {
         int[] fds;
         try {
-            fds = UnixDomainNative.pair(UnixDomainNative.SOCK_STREAM);
+            fds = UnixDomainNative.pair(type);
         } catch (UnixDomainNative.NativeException e) {
             throw new IOException(e.getMessage(), e);
         }

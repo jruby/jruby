@@ -741,6 +741,7 @@ class UNIXSocketTests < Test::Unit::TestCase
         omit "UNIX DGRAM socketpair needs the FFM backend" unless org.jruby.ext.socket.UnixDomainNative.hasPair
         s1, s2 = Socket.pair(:UNIX, :DGRAM)
         assert_equal :wait_readable, s2.read_nonblock(5, exception: false)
+        assert_nil IO.select([s2], nil, nil, 0)
 
         s1.send("abc", 0)
         assert_equal [[s2], [], []], IO.select([s2], nil, nil, 2)
