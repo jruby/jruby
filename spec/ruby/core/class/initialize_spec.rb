@@ -41,5 +41,11 @@ ruby_version_is "4.1" do
       Class.private_instance_methods(false).should_not.include?(:initialize)
       Class.instance_methods(false).should_not.include?(:initialize)
     end
+
+    it "calls Module#initialize on a class" do
+      klass = Class.new
+      klass.send(:initialize) { const_set :A, "A" }.should == nil
+      klass::A.should == "A"
+    end
   end
 end
