@@ -5,6 +5,7 @@ import jnr.netdb.Service;
 import jnr.unixsocket.UnixSocketAddress;
 import org.jruby.Ruby;
 import org.jruby.RubyArray;
+import org.jruby.RubyFixnum;
 import org.jruby.RubyNumeric;
 import org.jruby.RubyBoolean;
 import org.jruby.api.Access;
@@ -123,8 +124,11 @@ public class Sockaddr {
         int portNum;
         if (port.isNil()) {
             portNum = 0;
-        } else if (port instanceof RubyString) {
-            String portString = port.asJavaString();
+        } else if (port instanceof RubyFixnum) {
+            portNum = toInt(context, port);
+        } else {
+            // like port_str() in CRuby, a port that is not a Fixnum is a service name converted with #to_str
+            String portString = port.convertToString().asJavaString();
             try {
                 portNum = Integer.parseInt(portString);
             } catch (NumberFormatException e) {
@@ -132,8 +136,6 @@ public class Sockaddr {
                 if (service == null) throw sockerr(context, "getaddrinfo: Servname not supported for ai_socktype");
                 portNum = service.getPort();
             }
-        } else {
-            portNum = toInt(context, port);
         }
 
         final String hostStr = host.isNil() ? null : host.convertToString().toString();

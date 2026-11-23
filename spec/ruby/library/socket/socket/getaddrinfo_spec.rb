@@ -211,6 +211,18 @@ describe 'Socket.getaddrinfo' do
       array[6].should be_kind_of(Integer)
     end
 
+    it 'accepts an object responding to #to_str as the service' do
+      dummy = mock(:dummy)
+
+      dummy.stub!(:to_str).and_return('21')
+
+      array = Socket.getaddrinfo('127.0.0.1', dummy)[0]
+
+      array[0].should == 'AF_INET'
+      array[1].should == 21
+      array[3].should == '127.0.0.1'
+    end
+
     it 'accepts an object responding to #to_str as the address family' do
       dummy = mock(:dummy)
 

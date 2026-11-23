@@ -13,6 +13,13 @@ describe 'Socket.gethostbyaddr' do
         suppress_warning { Socket.gethostbyaddr(@addr) }.should be_an_instance_of(Array)
       end
 
+      it 'converts the address with #to_str' do
+        addr = mock(:addr)
+        addr.should_receive(:to_str).and_return(@addr)
+
+        suppress_warning { Socket.gethostbyaddr(addr) }[3].should == @addr
+      end
+
       describe 'the returned Array' do
         before do
           @array = suppress_warning { Socket.gethostbyaddr(@addr) }

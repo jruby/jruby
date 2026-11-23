@@ -27,6 +27,13 @@ describe :socket_pack_sockaddr_in, shared: true do
     Socket.unpack_sockaddr_in(sockaddr_in).should == [80, '127.0.0.1']
   end
 
+  it 'converts a port that is not an Integer with #to_str' do
+    port = mock('port')
+    port.should_receive(:to_str).and_return('80')
+    sockaddr_in = Socket.public_send(@method, port, '127.0.0.1')
+    Socket.unpack_sockaddr_in(sockaddr_in).should == [80, '127.0.0.1']
+  end
+
   describe 'using an IPv4 address' do
     it 'returns a String of 16 bytes' do
       str = Socket.public_send(@method, 80, '127.0.0.1')
