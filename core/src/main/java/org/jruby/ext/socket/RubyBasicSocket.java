@@ -549,12 +549,12 @@ public class RubyBasicSocket extends RubyIO {
 
             case SOL_SOCKET:
                 if (opt == SocketOption.SO_LINGER) {
-                    if (val instanceof RubyString) {
-                        int[] linger = Option.unpackLinger(val.convertToString().getByteList());
-                        socketType.setSoLinger(channel, linger[0] != 0, linger[1]);
-                    } else {
+                    // like bsock_setsockopt() in CRuby, a value that is not a Fixnum or a boolean is converted with #to_str
+                    if (val instanceof RubyFixnum || val instanceof RubyBoolean) {
                         throw runtime.newErrnoEINVALError("setsockopt(2)");
                     }
+                    int[] linger = Option.unpackLinger(val.convertToString().getByteList());
+                    socketType.setSoLinger(channel, linger[0] != 0, linger[1]);
                 } else {
                     socketType.setSocketOption(channel, opt, asNumber(context, val));
                 }
