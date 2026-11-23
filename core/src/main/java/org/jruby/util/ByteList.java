@@ -1061,16 +1061,20 @@ public class ByteList implements Comparable, CharSequence, Serializable {
         if (other == this) return 0;
         final int size = realSize;
         final int len =  Math.min(size, other.realSize);
-        int offset = -1;
-        // a bit of VM/JIT weirdness here: though in most cases
-        // performance is improved if array references are kept in
-        // a local variable (saves an instruction per access, as I
-        // [slightly] understand it), in some cases, when two (or more?)
-        // arrays are being accessed, the member reference is actually
-        // faster.  this is one of those cases...
-        for (  ; ++offset < len && bytes[begin + offset] == other.bytes[other.begin + offset]; ) ;
-        if (offset < len) {
-            return (bytes[begin + offset]&0xFF) > (other.bytes[other.begin + offset]&0xFF) ? 1 : -1;
+        final byte[] buf = bytes, otherBuf = other.bytes;
+        final int start = begin, otherStart = other.begin;
+        int offset;
+        if (len < Long.BYTES) {
+            // a plain loop is faster than the mismatch call for a few bytes
+            for (offset = 0; offset < len && buf[start + offset] == otherBuf[otherStart + offset]; offset++) ;
+            if (offset == len) offset = -1;
+        } else {
+            // Strings that differ at the first byte are common (sorting); skip the mismatch call for them.
+            offset = buf[start] != otherBuf[otherStart] ? 0 :
+                    Arrays.mismatch(buf, start, start + len, otherBuf, otherStart, otherStart + len);
+        }
+        if (offset != -1) {
+            return Byte.toUnsignedInt(buf[start + offset]) > Byte.toUnsignedInt(otherBuf[otherStart + offset]) ? 1 : -1;
         }
         return size == other.realSize ? 0 : size == len ? -1 : 1;
     }

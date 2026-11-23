@@ -570,4 +570,54 @@ public class ByteListTest extends TestCase {
 
         assertTrue(new ByteList(buf, 4, 16, false).equal(new ByteList(otherBuf, 3, 16, false)));
     }
+
+    public void testCmpAtEveryPosition() {
+        for (int size = 0; size <= 70; size++) {
+            for (int begin = 0; begin < 3; begin++) {
+                int otherBegin = (begin + 1) % 3;
+                byte[] buf = new byte[begin + size + 3];
+                byte[] otherBuf = new byte[otherBegin + size + 3];
+                for (int i = 0; i < size; i++) buf[begin + i] = otherBuf[otherBegin + i] = (byte) (i * 7);
+
+                ByteList a = new ByteList(buf, begin, size, false);
+                ByteList b = new ByteList(otherBuf, otherBegin, size, false);
+                String msg = "size " + size + " begin " + begin;
+                assertEquals(msg, 0, a.cmp(b));
+
+                for (int pos = 0; pos < size; pos++) {
+                    byte original = otherBuf[otherBegin + pos];
+                    // bytes are compared as unsigned, so 0xFF is greater than 0x01
+                    otherBuf[otherBegin + pos] = (byte) 0xFF;
+                    assertEquals(msg + " pos " + pos, original == (byte) 0xFF ? 0 : -1, a.cmp(b));
+                    otherBuf[otherBegin + pos] = 0x00;
+                    assertEquals(msg + " pos " + pos, original == 0 ? 0 : 1, a.cmp(b));
+                    otherBuf[otherBegin + pos] = original;
+                }
+            }
+        }
+    }
+
+    public void testCmpDifferentLengths() {
+        ByteList abc = new ByteList(new byte[] {'a', 'b', 'c'}, false);
+        ByteList abcd = new ByteList(new byte[] {'a', 'b', 'c', 'd'}, false);
+        ByteList abd = new ByteList(new byte[] {'a', 'b', 'd'}, false);
+
+        assertEquals(-1, abc.cmp(abcd));
+        assertEquals(1, abcd.cmp(abc));
+        assertEquals(-1, abcd.cmp(abd));
+        assertEquals(1, abd.cmp(abcd));
+        assertEquals(-1, new ByteList().cmp(abc));
+        assertEquals(0, new ByteList().cmp(new ByteList()));
+    }
+
+    // Two ByteLists can share one array with different ranges.
+    public void testCmpSharedArrayDifferentRanges() {
+        byte[] shared = "abcabd".getBytes();
+        ByteList abc = new ByteList(shared, 0, 3, false);
+        ByteList abd = new ByteList(shared, 3, 3, false);
+
+        assertEquals(-1, abc.cmp(abd));
+        assertEquals(1, abd.cmp(abc));
+        assertEquals(0, abc.cmp(new ByteList(shared, 0, 3, false)));
+    }
 }
