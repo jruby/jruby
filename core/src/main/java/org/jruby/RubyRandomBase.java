@@ -321,7 +321,8 @@ public class RubyRandomBase extends RubyObject {
         throw context.runtime.newErrnoEDOMError();
     }
 
-    private static IRubyObject randRange(ThreadContext context, IRubyObject obj, IRubyObject vmax, RubyRandom.RandomType random) {
+    // c: rand_range
+    static IRubyObject randRange(ThreadContext context, IRubyObject obj, IRubyObject vmax, RubyRandom.RandomType random) {
         RubyRange.RangeLike rangeLike = rangeValues(context, vmax);
         if (rangeLike == null) return context.fals;
 

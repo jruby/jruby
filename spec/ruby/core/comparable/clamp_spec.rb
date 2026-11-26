@@ -109,6 +109,18 @@ describe 'Comparable#clamp' do
     -> { c.clamp(one...two) }.should.raise(ArgumentError)
   end
 
+  it 'accepts an object that responds to #begin, #end and #exclude_end?' do
+    one = ComparableSpecs::WithOnlyCompareDefined.new(1)
+    two = ComparableSpecs::WithOnlyCompareDefined.new(2)
+    c = ComparableSpecs::Weird.new(3)
+    range = mock("range")
+    range.should_receive(:begin).and_return(one)
+    range.should_receive(:end).and_return(two)
+    range.should_receive(:exclude_end?).and_return(false)
+
+    c.clamp(range).should.equal?(two)
+  end
+
   context 'with nil as the max argument' do
     it 'returns min argument if less than it' do
       one = ComparableSpecs::WithOnlyCompareDefined.new(1)

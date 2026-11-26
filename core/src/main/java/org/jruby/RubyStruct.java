@@ -920,7 +920,7 @@ public class RubyStruct extends RubyObject {
             }
 
             final int [] begLen = new int[2];
-            if (arg instanceof RubyRange && RubyRange.rangeBeginLength(context, args[i], olen, begLen, 1).isTrue()) {
+            if (!(arg instanceof RubyArithmeticSequence) && RubyRange.rangeBeginLength(context, args[i], olen, begLen, 1).isTrue()) {
                 final int beg = begLen[0];
                 final int len = begLen[1];
                 int end = Math.min(olen, beg + len);

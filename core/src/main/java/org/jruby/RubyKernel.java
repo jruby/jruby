@@ -1644,20 +1644,20 @@ public class RubyKernel {
         int lev;
         // Suitably large but no chance to overflow int when combined with level
         int len = 1 << 24;
+        RubyRange.RangeLike range;
         if (length != null) {
             lev = toInt(context, level);
             len = toInt(context, length);
-        } else if (level instanceof RubyRange) {
-            RubyRange range = (RubyRange) level;
-            IRubyObject first = range.begin(context);
+        } else if (level != null && (range = RubyRange.rangeValues(context, level)) != null) {
+            IRubyObject first = range.begin;
             lev = first.isNil() ? 0 : toInt(context, first);
-            IRubyObject last = range.end(context);
+            IRubyObject last = range.end;
             if (last.isNil()) {
                 len = 1 << 24;
             } else {
                 len = toInt(context, last) - lev;
             }
-            if (!range.isExcludeEnd()) len++;
+            if (!range.excl) len++;
             len = len < 0 ? 0 : len;
         } else if (level != null) {
             lev = toInt(context, level);
