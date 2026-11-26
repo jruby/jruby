@@ -35,6 +35,13 @@ describe "BigDecimal#sub" do
     @frac_1.sub(@frac_1, 1000000).should == @zero
   end
 
+  it "converts the precision argument with #to_int" do
+    precision = mock("precision")
+    precision.should_receive(:to_int).and_return(3)
+
+    BigDecimal("1.23456").sub(@one, precision).should == BigDecimal("0.235")
+  end
+
   describe "with Rational" do
     it "produces a BigDecimal" do
       (@three - Rational(500, 2)).should == BigDecimal('-0.247e3')
