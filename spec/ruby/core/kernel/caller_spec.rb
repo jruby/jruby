@@ -49,6 +49,17 @@ describe 'Kernel#caller' do
     locations1[2..4].should == locations2
   end
 
+  it "accepts an object that responds to #begin, #end and #exclude_end?" do
+    range = mock("range")
+    range.should_receive(:begin).and_return(2)
+    range.should_receive(:end).and_return(4)
+    range.should_receive(:exclude_end?).and_return(false)
+
+    locations1 = caller(0)
+    locations2 = caller(range)
+    locations1[2..4].should == locations2
+  end
+
   it "works with endless ranges" do
     locations1 = KernelSpecs::CallerTest.locations(0)
     locations2 = KernelSpecs::CallerTest.locations(eval("(2..)"))

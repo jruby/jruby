@@ -278,6 +278,24 @@ describe "Array#fill with (filler, range)" do
     [1, 1, 1, 1, 1, 1].fill(1..6) { |i| i + 1 }.should == [1, 2, 3, 4, 5, 6, 7]
   end
 
+  it "accepts an object that responds to #begin, #end and #exclude_end?" do
+    range = mock("range")
+    range.should_receive(:begin).and_return(1)
+    range.should_receive(:end).and_return(3)
+    range.should_receive(:exclude_end?).and_return(true)
+
+    [1, 2, 3, 4, 5].fill('x', range).should == [1, 'x', 'x', 4, 5]
+  end
+
+  it "accepts an object that responds to #begin, #end and #exclude_end? when given a block" do
+    range = mock("range")
+    range.should_receive(:begin).and_return(1)
+    range.should_receive(:end).and_return(3)
+    range.should_receive(:exclude_end?).and_return(true)
+
+    [1, 2, 3, 4, 5].fill(range) { |i| i * 10 }.should == [1, 10, 20, 4, 5]
+  end
+
   it "increases the Array size when necessary" do
     [1, 2, 3].fill('x', 1..6).should == [1, 'x', 'x', 'x', 'x', 'x', 'x']
     [1, 2, 3].fill(1..6){|i| i+1}.should == [1, 2, 3, 4, 5, 6, 7]

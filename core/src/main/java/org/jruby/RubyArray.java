@@ -1353,20 +1353,22 @@ public class RubyArray<T extends IRubyObject> extends RubyObject implements List
                 continue;
             }
 
-            final int[] begLen;
-            if (!(arg instanceof RubyRange range)) {
-                // do result.append
-            } else if ((begLen = range.begLenInt(context, length, 1)) == null) {
-                continue;
+            int[] begLen;
+            if (arg instanceof RubyRange range) {
+                if ((begLen = range.begLenInt(context, length, 1)) == null) continue;
+            } else if (!(arg instanceof RubyArithmeticSequence) &&
+                    RubyRange.rangeBeginLength(context, arg, length, begLen = new int[2], 1).isTrue()) {
+                // range-like object responding to begin, end and exclude_end?
             } else {
-                final int beg = begLen[0];
-                final int len = begLen[1];
-                for (int j = 0; j < len; j++) {
-                    result.append(context, entry(j + beg));
-                }
+                result.append(context, entry(toLong(context, arg)));
                 continue;
             }
-            result.append(context, entry(toLong(context, arg)));
+
+            final int beg = begLen[0];
+            final int len = begLen[1];
+            for (int j = 0; j < len; j++) {
+                result.append(context, entry(j + beg));
+            }
         }
 
         return result;
@@ -2532,7 +2534,8 @@ public class RubyArray<T extends IRubyObject> extends RubyObject implements List
     @JRubyMethod
     public IRubyObject fill(ThreadContext context, IRubyObject arg, Block block) {
         if (!block.isGiven()) return fillCommon(context, 0, realLength, arg);
-        if (arg instanceof RubyRange range) {
+        RubyRange range = checkRange(context, arg);
+        if (range != null) {
             int[] beglen = range.begLenInt(context, realLength, 1);
             return fillCommon(context, beglen[0], beglen[1], block);
         }
@@ -2546,13 +2549,25 @@ public class RubyArray<T extends IRubyObject> extends RubyObject implements List
         if (block.isGiven()) {
             int beg = fillBegin(context, arg1);
             return fillCommon(context, beg, fillLen(context, beg, arg2), block);
-        } else if (arg2 instanceof RubyRange range) {
+        }
+
+        RubyRange range = checkRange(context, arg2);
+        if (range != null) {
             int[] beglen = range.begLenInt(context, realLength, 1);
             return fillCommon(context, beglen[0], beglen[1], arg1);
         } else {
             int beg = fillBegin(context, arg2);
             return fillCommon(context, beg, fillLen(context, beg, null), arg1);
         }
+    }
+
+    // MRI: rb_range_beg_len also accepts an object responding to begin, end and exclude_end?
+    private RubyRange checkRange(ThreadContext context, IRubyObject arg) {
+        if (arg instanceof RubyRange range) return range;
+        if (arg instanceof RubyFixnum) return null;
+
+        RubyRange.RangeLike like = RubyRange.rangeValues(context, arg);
+        return like == null ? null : RubyRange.newRange(context, like.begin, like.end, like.excl);
     }
 
     @JRubyMethod
@@ -3373,7 +3388,8 @@ public class RubyArray<T extends IRubyObject> extends RubyObject implements List
     public IRubyObject slice_bang(ThreadContext context, IRubyObject arg0) {
         modifyCheck(context);
 
-        if (arg0 instanceof RubyRange range) {
+        RubyRange range = checkRange(context, arg0);
+        if (range != null) {
             if (!range.checkBegin(context, realLength)) return context.nil;
 
             int pos = checkInt(context, range.begLen0(context, realLength));

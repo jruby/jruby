@@ -1013,10 +1013,11 @@ public abstract class RubyInteger extends RubyNumeric {
 
     @JRubyMethod(name = "[]")
     public IRubyObject op_aref(ThreadContext context, IRubyObject index) {
-        if (index instanceof RubyRange range) {
-            IRubyObject beg = range.begin(context);
-            IRubyObject end = range.end(context);
-            boolean isExclusive = range.isExcludeEnd();
+        RubyRange.RangeLike range = index instanceof RubyFixnum ? null : RubyRange.rangeValues(context, index);
+        if (range != null) {
+            IRubyObject beg = range.begin;
+            IRubyObject end = range.end;
+            boolean isExclusive = range.excl;
 
             if (!end.isNil()) end = Convert.toInteger(context, end);
 
