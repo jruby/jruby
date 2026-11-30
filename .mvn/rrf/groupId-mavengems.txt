@@ -1,0 +1,2 @@
+# Only RubyGems artifacts are hosted on mavengems (rubygems.org)
+rubygems

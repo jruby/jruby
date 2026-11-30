@@ -169,7 +169,10 @@ project 'JRuby Lib Setup' do
 
   extension 'org.jruby.maven:mavengem-wagon:2.0.2'
 
-  repository id: :mavengems, url: 'mavengem:https://rubygems.org'
+  repository(id: :mavengems, url: 'mavengem:https://rubygems.org') do
+    releases 'true'
+    snapshots 'false'
+  end
 
   # for testing out jruby-ossl before final release :
   # repository :id => 'gem-snaphots', :url => 'https://oss.sonatype.org/content/repositories/snapshots'
@@ -181,23 +184,26 @@ project 'JRuby Lib Setup' do
                     { directory: '${basedir}/ruby/stdlib',
                       includes: ['org/**/*.jar'] }])
 
-  # tell maven to download the respective gem artifacts
-  default_gems.each do |name, version|
-    # use provided scope so it is not a real dependency for runtime
-    dependency 'rubygems', name, version, type: 'gem', scope: :provided do
-      exclusion 'rubygems:jar-dependencies'
-    end
-  end
-
-  bundled_gems.each do |name, version|
-    # use provided scope so it is not a real dependency for runtime
-    dependency 'rubygems', name, version, type: 'gem', scope: :provided do
-      exclusion 'rubygems:jar-dependencies'
-    end
-  end
-
   default_gemnames = default_gems.collect(&:first)
   all_gems = default_gems + bundled_gems
+
+  # Pin transitive gem dependencies (which mavengem-wagon exposes as version ranges)
+  # to the exact versions declared above so Maven does not query metadata for ranges.
+  dependency_management do
+    all_gems.each do |name, version|
+      dependency 'rubygems', name, version, type: 'gem', scope: :provided do
+        exclusion 'rubygems:jar-dependencies'
+      end
+    end
+  end
+
+  # tell maven to download the respective gem artifacts
+  all_gems.each do |name, version|
+    # use provided scope so it is not a real dependency for runtime
+    dependency 'rubygems', name, version, type: 'gem', scope: :provided do
+      exclusion 'rubygems:jar-dependencies'
+    end
+  end
 
   plugin :dependency,
          useRepositoryLayout: true,
