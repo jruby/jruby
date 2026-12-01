@@ -181,6 +181,22 @@ describe "BasicObject#instance_eval" do
     end.should raise_error(TypeError)
   end
 
+  it "evaluates the block on receivers that can't have a singleton class" do
+    1.5.instance_eval { self }.should == 1.5
+    s = -"instance_eval_spec_deduplicated"
+    s.instance_eval { self }.should equal(s)
+    s.instance_eval { size }.should == s.size
+  end
+
+  it "raises a TypeError when defining methods on a Float or a deduplicated String" do
+    -> do
+      1.5.instance_eval { def foo; end }
+    end.should raise_error(TypeError)
+    -> do
+      (-"instance_eval_spec_deduplicated").instance_eval { def foo; end }
+    end.should raise_error(TypeError)
+  end
+
   describe "class variables lookup" do
     it "gets class variables in the caller class when called with a String" do
       receiver = BasicObjectSpecs::InstEval::CVar::Get::ReceiverScope.new
