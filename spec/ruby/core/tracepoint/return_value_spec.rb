@@ -59,7 +59,7 @@ describe 'TracePoint#return_value' do
     TracePoint.new(:call) { |tp|
       next unless TracePointSpec.target_thread?
       called = true
-      -> { tp.return_value }.should raise_error(RuntimeError, 'not supported by this event')
+      -> { tp.return_value }.should.raise(RuntimeError, 'not supported by this event')
     }.enable do
       test
     end
