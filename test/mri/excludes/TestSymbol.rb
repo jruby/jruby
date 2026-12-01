@@ -1,3 +1,4 @@
+exclude :test_match_method, "defines a singleton method on a Regexp, which is frozen since Ruby 4.1; CRuby's current test_symbol.rb uses Class.new(Regexp) instead"
 exclude :test_symbol_fstr_memory_leak, "no working assert_no_memory_leak method"
 exclude :test_to_proc_arg, "needs investigation #4303"
 exclude :test_to_proc_binding, "needs investigation #4303"

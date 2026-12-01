@@ -14,6 +14,7 @@ exclude :test_initialize_nofree_memory_leak, "no working assert_no_memory_leak m
 exclude :test_inspect_next_line, "needs investigation"
 exclude :test_lstrip_bang_with_chars, "selectors are not yet supported (https://github.com/jruby/jruby/issues/9267)"
 exclude :test_lstrip_with_selectors, "selectors are not yet supported (https://github.com/jruby/jruby/issues/9267)"
+exclude :test_match_method, "defines a singleton method on a Regexp, which is frozen since Ruby 4.1; CRuby's current test_string.rb uses Class.new(Regexp) instead"
 exclude :test_rs, "aliased globals do not know their new name (https://github.com/jruby/jruby/issues/9177)"
 exclude :test_rstrip_bang, "needs investigation"
 exclude :test_rstrip_bang_with_chars, "selectors are not yet supported (https://github.com/jruby/jruby/issues/9267)"
