@@ -9,17 +9,6 @@ project 'JRuby Integration Tests' do
   inherit 'org.jruby:jruby-parent', version
   id 'org.jruby:jruby-tests'
 
-  extension 'org.jruby.maven:mavengem-wagon:2.0.2'
-
-  repository id: :mavengems, url: 'mavengem:http://rubygems.org'
-  plugin_repository id: :mavengems, url: 'mavengem:http://rubygems.org'
-
-  plugin_repository(url: 'https://central.sonatype.com/repository/maven-snapshots/',
-                    id: 'sonatype') do
-    releases 'false'
-    snapshots 'true'
-  end
-
   properties("polyglot.dump.pom": 'pom.xml',
              "jruby.home": '${basedir}/..',
              "gem.home": '${jruby.home}/lib/ruby/gems/shared')
