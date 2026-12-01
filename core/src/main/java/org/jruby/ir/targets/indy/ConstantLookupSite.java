@@ -78,10 +78,34 @@ public class ConstantLookupSite extends MutableCallSite {
         return this.symbolicName = context.runtime.fastNewSymbol(name);
     }
 
-    public IRubyObject searchConst(ThreadContext context, StaticScope staticScope) {
+    public IRubyObject searchConst(ThreadContext context, StaticScope staticScope) throws Throwable {
+        if (checkForBailout(staticScope.getModule())) return bail(context, staticScope, noCacheSC());
+
         // Lexical lookup
         // get switchpoint before value
         SwitchPoint switchPoint = getSwitchPointForConstant(context);
+        IRubyObject constant = noCacheSearchConst(context, staticScope);
+
+        // Call const_missing or cache
+        if (constant == null) {
+            if (callConstMissing) {
+                return staticScope.getModule().callMethod(context, "const_missing", getSymbolicName(context));
+            } else {
+                return UndefinedValue.UNDEFINED;
+            }
+        }
+
+        // bind constant until invalidated
+        bind(staticScope, switchPoint, constant, SC());
+
+        if (Options.INVOKEDYNAMIC_LOG_CONSTANTS.load()) {
+            LOG.info(name + "\tretrieved and cached from scope (searchConst) " + staticScope.getIRScope());
+        }
+
+        return constant;
+    }
+
+    public IRubyObject noCacheSearchConst(ThreadContext context, StaticScope staticScope) {
         IRubyObject constant = staticScope.getScopedConstant(context, name);
 
         // Inheritance lookup
@@ -100,20 +124,6 @@ public class ConstantLookupSite extends MutableCallSite {
             } else {
                 return UndefinedValue.UNDEFINED;
             }
-        }
-
-        // bind constant until invalidated
-        MethodHandle target = Binder.from(type())
-                .drop(0, 2)
-                .constant(constant);
-        MethodHandle fallback = Binder.from(type())
-                .insert(0, this)
-                .invokeVirtualQuiet(LOOKUP, "searchConst");
-
-        setTarget(switchPoint.guardWithTest(target, fallback));
-
-        if (Options.INVOKEDYNAMIC_LOG_CONSTANTS.load()) {
-            LOG.info(name + "\tretrieved and cached from scope (searchConst) " + staticScope.getIRScope());
         }
 
         return constant;
@@ -243,6 +253,11 @@ public class ConstantLookupSite extends MutableCallSite {
         return (IRubyObject) noncachingFallback.invokeExact(context, cmVal);
     }
 
+    private IRubyObject bail(ThreadContext context, StaticScope cmVal, MethodHandle noncachingFallback) throws Throwable {
+        setTarget(noncachingFallback);
+        return (IRubyObject) noncachingFallback.invokeExact(context, cmVal);
+    }
+
     private void bind(RubyModule module, SwitchPoint switchPoint, IRubyObject constant, MethodHandle cachingFallback) {
         MethodHandle target = Binder.from(type())
                 .drop(0, 2)
@@ -253,6 +268,20 @@ public class ConstantLookupSite extends MutableCallSite {
 
         // Test that module is same as before
         target = guardWithTest(module.getIdTest(), target, fallback);
+
+        target = switchPoint.guardWithTest(target, fallback);
+
+        setTarget(target);
+    }
+
+    private void bind(StaticScope scope, SwitchPoint switchPoint, IRubyObject constant, MethodHandle cachingFallback) {
+        MethodHandle target = Binder.from(type())
+                .drop(0, 2)
+                .constant(constant);
+
+        // Get appropriate fallback given state of site
+        RubyModule module = scope.getModule();
+        MethodHandle fallback = getFallback(module, cachingFallback);
 
         target = switchPoint.guardWithTest(target, fallback);
 
@@ -282,6 +311,22 @@ public class ConstantLookupSite extends MutableCallSite {
         }
 
         return constant;
+    }
+
+    private MethodHandle _SC;
+    private MethodHandle SC() {
+        if (_SC != null) return _SC;
+        return _SC = Binder.from(type())
+                .insert(0, this)
+                .invokeVirtualQuiet(LOOKUP, "searchConst");
+    }
+
+    private MethodHandle _noCacheSC;
+    private MethodHandle noCacheSC() {
+        if (_noCacheSC != null) return _noCacheSC;
+        return _noCacheSC = Binder.from(type())
+                .insert(0, this)
+                .invokeVirtualQuiet(LOOKUP, "noCacheSearchConst");
     }
 
     private MethodHandle _SMFC;
