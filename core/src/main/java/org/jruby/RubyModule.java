@@ -3592,12 +3592,19 @@ public class RubyModule extends RubyObject {
 
     @CRuby(value = "rb_mod_initialize", file = "object.c")
     @JRubyMethod(name = "initialize", visibility = PRIVATE)
-    public IRubyObject initialize(ThreadContext context, Block block) {
+    public IRubyObject initialize_m(ThreadContext context, Block block) {
         if (block.isGiven()) {
             module_exec(context, new IRubyObject[] {this}, block);
         }
 
         return context.nil;
+    }
+
+    /**
+     * Java API. RubyClass overrides this, so Ruby's Module#initialize is bound to initialize_m instead.
+     */
+    public IRubyObject initialize(ThreadContext context, Block block) {
+        return initialize_m(context, block);
     }
 
     public void addReadWriteAttribute(ThreadContext context, String name) {
