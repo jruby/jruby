@@ -7456,6 +7456,15 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
         return this;
     }
 
+    /**
+     * @deprecated Symbol#to_s returns a frozen String since Ruby 4.1, so there is no chilled Symbol#to_s String
+     * anymore. This does nothing and returns this String unchanged.
+     */
+    @Deprecated(since = "10.1.4.0")
+    public RubyString chill_symbol_string() {
+        return this;
+    }
+
     @Deprecated(since = "10.0.0.0")
     public void setValue(CharSequence value) {
         view(ByteList.plain(value), false);
