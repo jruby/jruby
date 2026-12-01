@@ -298,6 +298,20 @@ public class RubyModule extends RubyObject {
         return context.nil;
     }
 
+    /**
+     * Like autoload, with the file resolved against the directory of the file the call is made from.
+     */
+    @CRuby(value = "rb_mod_autoload_relative", file = "load.c")
+    @JRubyMethod(reads = SCOPE)
+    public IRubyObject autoload_relative(ThreadContext context, IRubyObject symbol, IRubyObject file) {
+        checkID(context, symbol);
+        RubyString relativePath = RubyFile.get_path(context, file);
+        IRubyObject absolutePath = RubyKernel.expandRelativeToCurrentFile(context, relativePath,
+                "cannot infer basepath (autoload_relative called without file context)");
+
+        return autoload(context, symbol, absolutePath);
+    }
+
     @JRubyMethod(name = "autoload?")
     public IRubyObject autoload_p(ThreadContext context, IRubyObject symbol) {
         return hasAutoload(context, checkID(context, symbol).idString(), true);
@@ -2619,6 +2633,24 @@ public class RubyModule extends RubyObject {
 
     private CacheEntry searchForAliasMethod(ThreadContext context, String id) {
         return deepMethodSearch(context, id, true);
+    }
+
+    /**
+     * Bug #22273: an alias of a method found in a module prepended to this one (between this module and its origin)
+     * is deprecated, since from Ruby 4.3 the search for the original method will start at the origin.
+     */
+    @CRuby(value = "rb_add_alias", file = "vm_method.c", note = "prepended module deprecation warning")
+    private void warnAliasOfPrependedMethod(ThreadContext context, String oldName, CacheEntry entry) {
+        RubyModule origin = getMethodLocation();
+        if (origin == this) return;
+
+        for (RubyModule module = getSuperClass(); module != null && module != origin; module = module.getSuperClass()) {
+            if (module == entry.sourceModule) {
+                warnDeprecated(context, "aliasing " + rubyName(context) + "#" + oldName + " defined in a prepended module " +
+                        module.getOrigin().rubyName(context) + " is deprecated and will be removed in Ruby 4.3");
+                return;
+            }
+        }
     }
 
     private void checkAliasFrameAccesses(ThreadContext context, String id, String newName, DynamicMethod method) {
@@ -5781,6 +5813,7 @@ public class RubyModule extends RubyObject {
         testFrozen("module");
 
         CacheEntry entry = searchForAliasMethod(context, oldName);
+        warnAliasOfPrependedMethod(context, oldName, entry);
 
         DynamicMethod method = getMethods().get(name);
         if (method != null && entry.method.getRealMethod() != method.getRealMethod() && !method.isUndefined()) {
