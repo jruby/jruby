@@ -1209,6 +1209,12 @@ describe "Marshal.load" do
         Marshal.load("\x04\bI/\x10hel")
       }.should.raise(ArgumentError, "marshal data too short")
     end
+
+    it "raises ArgumentError when a user class around a Regexp is not a Regexp subclass" do
+      -> { Marshal.load("\x04\bC:\vString/\x06a\x00") }.should.raise(ArgumentError, "dump format error (user class)")
+      -> { Marshal.load("\x04\bC:\nArray/\x06a\x00") }.should.raise(ArgumentError, "dump format error (user class)")
+      -> { Marshal.load("\x04\bC:\vObject/\x06a\x00") }.should.raise(ArgumentError, "dump format error (user class)")
+    end
   end
 
   describe "for a Float" do
