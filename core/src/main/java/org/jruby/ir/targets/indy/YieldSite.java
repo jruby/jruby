@@ -29,6 +29,7 @@ public class YieldSite extends MutableCallSite {
     private static final MethodHandles.Lookup LOOKUP = MethodHandles.lookup();
     private final boolean unwrap;
     private int bindCount;
+    private boolean fail;
 
     private static final int MAX_REBIND = 2;
 
@@ -74,11 +75,12 @@ public class YieldSite extends MutableCallSite {
     }
 
     public IRubyObject yield(ThreadContext context, Block block, IRubyObject arg) throws Throwable {
-        if (Options.INVOKEDYNAMIC_YIELD.load()) {
+        if (!fail && Options.INVOKEDYNAMIC_YIELD.load()) {
             if (bindCount >= MAX_REBIND) {
                 if (Options.INVOKEDYNAMIC_LOG_BINDING.load()) {
                     LOG.info("yield \tdisabled due to polymorphism:" + Bootstrap.logBlock(block));
                 }
+                fail = true;
             } else {
                 bindCount++;
 
@@ -118,11 +120,12 @@ public class YieldSite extends MutableCallSite {
     }
 
     public IRubyObject yieldSpecific(ThreadContext context, Block block) throws Throwable {
-        if (Options.INVOKEDYNAMIC_YIELD.load()) {
+        if (!fail && Options.INVOKEDYNAMIC_YIELD.load()) {
             if (bindCount >= MAX_REBIND) {
                 if (Options.INVOKEDYNAMIC_LOG_BINDING.load()) {
                     LOG.info("yield \tdisabled due to polymorphism:" + Bootstrap.logBlock(block));
                 }
+                fail = true;
             } else {
                 bindCount++;
 
