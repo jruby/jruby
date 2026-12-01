@@ -37,6 +37,8 @@ import java.util.Set;
 import java.util.HashSet;
 
 import com.headius.options.Option;
+import org.jruby.RubyInstanceConfig;
+import org.jruby.RubyInstanceConfig.CheckpointMode;
 import org.jruby.compiler.ClassLoaderMode;
 import org.jruby.runtime.Constants;
 import org.jruby.util.KCode;
@@ -77,6 +79,7 @@ public class Options {
     public static final Option<Boolean> COMPILE_INVOKEDYNAMIC = bool(COMPILER, "compile.invokedynamic", true, "Use invokedynamic for optimizing Ruby code.");
     public static final Option<Boolean> COMPILE_CACHE_CLASSES = bool(COMPILER, "compile.cache.classes", false, "Use cache of compiled script classes");
     public static final Option<Boolean> COMPILE_CACHE_CLASSES_LOGGING = bool(COMPILER, "compile.cache.classes.logging", false, "Log whether cached script classes are being saved or used");
+    public static final Option<CheckpointMode> COMPILE_CHECKPOINT_MODE = enumeration(COMPILER, "compile.checkpoint.mode", CheckpointMode.class, CheckpointMode.SWITCHPOINT, "Mode used for thread interrupts, used for cross-thread events.");
 
     public static final Option<Integer> INVOKEDYNAMIC_MAXFAIL = integer(INVOKEDYNAMIC, "invokedynamic.maxfail", 1000, "Maximum call site failures after which to inline cache.");
     public static final Option<Integer> INVOKEDYNAMIC_MAXPOLY = integer(INVOKEDYNAMIC, "invokedynamic.maxpoly", 6, "Maximum polymorphism of PIC binding.");
