@@ -90,6 +90,32 @@ public class ByteListCompareBenchmark {
         return memcmpLenOriginal(a, 0, b, 0, size);
     }
 
+    @Benchmark
+    public int cmp() {
+        return listA.cmp(listB);
+    }
+
+    @Benchmark
+    public int cmpBaseline() {
+        return cmpOriginal(listA, listB);
+    }
+
+    private static int cmpOriginal(ByteList self, ByteList other) {
+        if (other == self) return 0;
+        final int size = self.realSize();
+        final int len = Math.min(size, other.realSize());
+        byte[] bytes = self.unsafeBytes();
+        byte[] otherBytes = other.unsafeBytes();
+        int begin = self.begin();
+        int otherBegin = other.begin();
+        int offset = -1;
+        for (; ++offset < len && bytes[begin + offset] == otherBytes[otherBegin + offset]; ) ;
+        if (offset < len) {
+            return (bytes[begin + offset] & 0xFF) > (otherBytes[otherBegin + offset] & 0xFF) ? 1 : -1;
+        }
+        return size == other.realSize() ? 0 : size == len ? -1 : 1;
+    }
+
     private static boolean startsWithOriginal(ByteList self, ByteList other, int toffset) {
         if (self.realSize() == 0 || self.realSize() < other.realSize() + toffset) return false;
 

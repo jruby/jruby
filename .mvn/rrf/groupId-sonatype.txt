@@ -1,0 +1,11 @@
+# Only query Central Snapshots for JRuby and upstream projects where JRuby consumes -SNAPSHOT builds
+com.github.jnr
+com.headius
+io.takari.polyglot
+me.qmx.jitescript
+org.jruby
+org.jruby.extras
+org.jruby.jcodings
+org.jruby.joni
+org.jruby.maven
+org.ruby-lang

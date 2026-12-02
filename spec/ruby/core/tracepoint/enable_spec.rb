@@ -46,6 +46,35 @@ describe 'TracePoint#enable' do
         trace.should_not.enabled?
       end
     end
+
+    it 'runs the hook on another thread while the hook is running on this thread' do
+      main = Thread.current
+      go = Queue.new
+      thread = Thread.new { go.pop; TracePointSpec.test }
+      joined = other = main_event = nil
+      trace = TracePoint.new(:call) do |tp|
+        if Thread.current == main && tp.method_id == :foo
+          go << true
+          joined = thread.join(5)
+          main_event = [tp.event, tp.method_id]
+        elsif Thread.current == thread && tp.method_id == :test
+          other = [tp.event, tp.method_id]
+        end
+      end
+
+      trace.enable
+      begin
+        TracePointSpec::B.new.foo
+      ensure
+        trace.disable
+        go << true
+        thread.join
+      end
+
+      joined.should == thread
+      other.should == [:call, :test]
+      main_event.should == [:call, :foo]
+    end
   end
 
   describe 'with a block' do
@@ -76,6 +105,65 @@ describe 'TracePoint#enable' do
       threads = threads.uniq
       threads.should.include?(Thread.current)
       threads.should_not.include?(thread)
+    end
+
+    it 'traces every thread with target_thread: nil' do
+      threads = []
+      trace = TracePoint.new(:line) do |tp|
+        # Runs on purpose on any Thread
+        threads << Thread.current
+      end
+
+      thread = nil
+      trace.enable(target_thread: nil) do
+        line_event = true
+        thread = Thread.new do
+          event_in_other_thread = true
+        end
+        thread.join
+      end
+
+      threads = threads.uniq
+      threads.should.include?(Thread.current)
+      threads.should.include?(thread)
+    end
+
+    it 'traces the Fibers of the current thread' do
+      events = []
+      trace = TracePoint.new(:line) do |tp|
+        events << [Thread.current, tp.lineno]
+      end
+
+      fiber_line = nil
+      fiber = Fiber.new do
+        fiber_line = __LINE__
+      end
+      trace.enable do
+        fiber.resume
+      end
+
+      events.should.include?([Thread.current, fiber_line])
+    end
+
+    it 'lets another thread disable the trace object while the block runs' do
+      trace = TracePoint.new(:line) {}
+      entered = Queue.new
+      leave = Queue.new
+      thread = Thread.new do
+        trace.enable do
+          entered << true
+          leave.pop
+        end
+      end
+
+      begin
+        entered.pop
+        trace.disable.should == true
+        trace.should_not.enabled?
+      ensure
+        leave << true
+        thread.join
+      end
     end
 
     it 'can accept arguments within a block but it should not yield arguments' do

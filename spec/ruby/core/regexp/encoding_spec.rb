@@ -63,7 +63,7 @@ describe "Regexp#encoding" do
   it "raises RegexpError for invalid code point escapes in UTF-16 and UTF-32 regexps" do
     %w[UTF-16LE UTF-16BE UTF-32LE UTF-32BE].each do |encoding|
       ["\\x{D801}", "a\\x{D801}", "a\\x{110000}", "[\\x{D801}]", "\\x{110000}"].each do |source|
-        -> { Regexp.new(source.encode(encoding)) }.should raise_error(RegexpError)
+        -> { Regexp.new(source.encode(encoding)) }.should.raise(RegexpError)
       end
 
       smile = "\u{1F600}".encode(encoding)

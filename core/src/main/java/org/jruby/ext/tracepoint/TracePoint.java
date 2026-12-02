@@ -64,14 +64,6 @@ public class TracePoint extends RubyObject {
     
     public TracePoint(Ruby runtime, RubyClass klass) {
         super(runtime, klass);
-        
-        this.eventName = "";
-        this.file = "";
-        this.line = -1;
-        this.name = "";
-        this.type = runtime.getNil();
-        this.exception = runtime.getNil();
-        this.returnValue = runtime.getNil();
     }
     
     @JRubyMethod(rest = true, visibility = Visibility.PRIVATE)
@@ -113,7 +105,8 @@ public class TracePoint extends RubyObject {
     }
 
     private class TracePointEventHook extends EventHook {
-        protected ThreadContext threadToTrace;
+        // the fiber's parent thread, so fibers of the traced thread are traced too
+        protected volatile RubyThread threadToTrace;
         private final Block block;
         private final EnumSet<RubyEvent> eventSet;
 
@@ -133,40 +126,41 @@ public class TracePoint extends RubyObject {
             // after, so if target changed in between, a targeted enable or disable is running: skip the event
             // instead of firing it without the right filter.
             Target target = TracePoint.this.target;
-            if (!enabled || (threadToTrace != null && threadToTrace != context) || context.isWithinTrace()) return;
+            if (!enabled || context.isWithinTrace()) return;
+            RubyThread threadToTrace = this.threadToTrace;
+            if (threadToTrace != null && threadToTrace != context.getFiberCurrentThread()) return;
             if (target != TracePoint.this.target) return;
             if (target != null && !target.covers(event, file, line, name)) return;
 
             int savedCallInfo = ThreadContext.resetCallInfo(context);
 
-            synchronized (this) {
-                inside = true;
+            if (type == null) type = context.fals;
 
-                if (type == null) type = context.fals;
+            IRubyObject binding;
+            if (event == RubyEvent.THREAD_BEGIN || event == RubyEvent.THREAD_END) {
+                binding = context.nil;
+            } else {
+                binding = RubyBinding.newBinding(context.runtime, context.currentBinding());
+            }
 
-                IRubyObject binding;
-                if (event == RubyEvent.THREAD_BEGIN || event == RubyEvent.THREAD_END) {
-                    binding = context.nil;
-                } else {
-                    binding = RubyBinding.newBinding(context.runtime, context.currentBinding());
-                }
+            context.preTrace();
 
-                context.preTrace();
+            final IRubyObject errorInfo = context.getErrorInfo();
+            // The event is kept on the thread, not on this TracePoint, so the hook can run on several threads at
+            // once. A hook that stops, like a debugger waiting for a command, does not hold up other threads.
+            Event previous = context.getTraceEvent();
+            context.setTraceEvent(new Event(event.getName(), file, line, name, type, errorInfo,
+                    value == null ? context.nil : value, binding));
 
-                final IRubyObject errorInfo = context.getErrorInfo();
-                update(event.getName(), file, line, name, type, errorInfo, value == null ? context.nil : value, binding);
-
-                // MRI clears $! while a hook runs and restores it after (unless the hook raises)
-                context.setErrorInfo(context.nil);
-                try {
-                    block.yieldSpecific(context, TracePoint.this);
-                    context.setErrorInfo(errorInfo);
-                } finally {
-                    update(null, null, line, null, context.nil, context.nil, context.nil, context.nil);
-                    context.postTrace();
-                    inside = false;
-                    context.callInfo = savedCallInfo;
-                }
+            // MRI clears $! while a hook runs and restores it after (unless the hook raises)
+            context.setErrorInfo(context.nil);
+            try {
+                block.yieldSpecific(context, TracePoint.this);
+                context.setErrorInfo(errorInfo);
+            } finally {
+                context.setTraceEvent(previous);
+                context.postTrace();
+                context.callInfo = savedCallInfo;
             }
         }
 
@@ -188,16 +182,12 @@ public class TracePoint extends RubyObject {
     
     @JRubyMethod
     public IRubyObject binding(ThreadContext context) {
-        checkInside(context);
-        
-        return binding == null ? context.nil : binding;
+        return currentEvent(context).binding();
     }
     
     @JRubyMethod
     public IRubyObject defined_class(ThreadContext context) {
-        checkInside(context);
-        
-        return type;
+        return currentEvent(context).type();
     }
     
     @JRubyMethod
@@ -212,11 +202,12 @@ public class TracePoint extends RubyObject {
         ThreadContext.resetCallInfo(context);
         if (target != null) throw argumentError(context, "can't nest-enable a targeting TracePoint");
 
-        return doToggle(context, null, block, true);
+        // target_thread: :default traces only the current thread in the block form
+        return doToggle(context, block.isGiven() ? context.getFiberCurrentThread() : null, block, true);
     }
 
     @CRuby(value = "tracepoint_enable_m", file = "vm_trace.c",
-            note = "target_thread: :default does not limit a block form enable to the current thread")
+            note = "does not raise \"can not override target_thread filter\"")
     @JRubyMethod(keywords = true)
     public IRubyObject enable(ThreadContext context, IRubyObject opts, Block block) {
         // A ruby2_keywords Hash at the end of a splat does not set CALL_KEYWORD, but is passed as keywords
@@ -232,7 +223,10 @@ public class TracePoint extends RubyObject {
 
         RubyThread targetThread = null;
         IRubyObject thread = args[2];
-        if (thread != null && !thread.isNil() && thread != asSymbol(context, "default")) {
+        if (thread == null || thread == asSymbol(context, "default")) {
+            // The block form traces only the current thread. A targeted TracePoint ignores target_thread.
+            if (block.isGiven() && target.isNil()) targetThread = context.getFiberCurrentThread();
+        } else if (!thread.isNil()) {
             if (!(thread instanceof RubyThread th)) throw argumentError(context, "target must be a Thread");
             targetThread = th;
         }
@@ -250,7 +244,21 @@ public class TracePoint extends RubyObject {
 
     @CRuby(value = "rb_tracepoint_enable_for_target", file = "vm_trace.c",
             note = "only raises \"can not enable any hooks\" with --debug")
-    private synchronized IRubyObject enableForTarget(ThreadContext context, IRubyObject target, IRubyObject targetLine, Block block) {
+    private IRubyObject enableForTarget(ThreadContext context, IRubyObject target, IRubyObject targetLine, Block block) {
+        synchronized (this) {
+            enableTarget(context, target, targetLine);
+        }
+        if (!block.isGiven()) return context.fals;
+
+        // Not holding the monitor while the block runs, so other threads can enable or disable this TracePoint
+        try {
+            return block.yieldSpecific(context);
+        } finally {
+            updateEnabled(context, null, false);
+        }
+    }
+
+    private void enableTarget(ThreadContext context, IRubyObject target, IRubyObject targetLine) {
         IRScope scope = targetScope(context, target);
 
         if (enabled) throw argumentError(context, "can't nest-enable a targeting TracePoint");
@@ -276,13 +284,6 @@ public class TracePoint extends RubyObject {
 
         this.target = Target.of(scope.getFile(), found);
         updateEnabled(context, null, true);
-        if (!block.isGiven()) return context.fals;
-
-        try {
-            return block.yieldSpecific(context);
-        } finally {
-            updateEnabled(context, null, false);
-        }
     }
 
     private static IRScope targetScope(ThreadContext context, IRubyObject target) {
@@ -346,69 +347,62 @@ public class TracePoint extends RubyObject {
     
     @JRubyMethod
     public IRubyObject event(ThreadContext context) {
-        checkInside(context);
-        
-        return eventName == null ? context.nil : asSymbol(context, eventName);
+        return asSymbol(context, currentEvent(context).eventName());
     }
     
     @JRubyMethod
     public IRubyObject inspect(ThreadContext context) {
-        return inside ? // TODO: event-specific inspect output
-                newString(context, "#<TracePoint:" + eventName + ">") :
+        Event event = context.getTraceEvent();
+        return event != null ? // TODO: event-specific inspect output
+                newString(context, "#<TracePoint:" + event.eventName() + ">") :
                 newString(context, "#<TracePoint:" + (enabled ? "enabled" : "disabled") + ">");
     }
     
     @JRubyMethod
     public IRubyObject lineno(ThreadContext context) {
-        checkInside(context);
-        
-        return asFixnum(context, line);
+        return asFixnum(context, currentEvent(context).line());
     }
     
     @JRubyMethod
     public IRubyObject method_id(ThreadContext context) {
-        checkInside(context);
-        
+        String name = currentEvent(context).name();
         return name == null ? context.nil : asSymbol(context, name);
     }
 
     @JRubyMethod
     public IRubyObject callee_id(ThreadContext context) {
-        checkInside(context);
-
         // TODO: actually get called name, requires modifying trace handling in bindings
+        String name = currentEvent(context).name();
         return name == null ? context.nil : asSymbol(context, name);
     }
     
     @JRubyMethod
     public IRubyObject path(ThreadContext context) {
-        checkInside(context);
-        
+        String file = currentEvent(context).file();
         return file == null ? context.nil : newString(context, file);
     }
     
     @JRubyMethod
     public IRubyObject raised_exception(ThreadContext context) {
-        checkInside(context);
-        
-        return exception;
+        return currentEvent(context).exception();
     }
     
     @JRubyMethod
     public IRubyObject return_value(ThreadContext context) {
-        checkInside(context);
+        Event event = currentEvent(context);
 
         // FIXME: :c_return events do not pass the return value through yet, so it is always nil for them
-        switch (eventName) {
+        switch (event.eventName()) {
             case "return", "b_return", "c_return" -> {}
             default -> throw runtimeError(context, "not supported by this event");
         }
 
-        return returnValue;
+        return event.returnValue();
     }
     
     @JRubyMethod
     public IRubyObject self(ThreadContext context) {
+        IRubyObject binding = currentEvent(context).binding();
         return binding.isNil() ? context.nil : ((RubyBinding)binding).getBinding().getSelf();
     }
 
@@ -428,55 +422,60 @@ public class TracePoint extends RubyObject {
                 newArray(context, asFixnum(context, stats[0]), asFixnum(context, stats[1])));
     }
     
-    private void update(String eventName, String file, int line, String name, IRubyObject type, IRubyObject exception, IRubyObject returnValue, IRubyObject binding) {
-        this.eventName = eventName;
-        this.file = file;
-        this.line = line;
-        this.name = name;
-        this.type = type;
-        this.exception = exception;
-        this.returnValue = returnValue;
-        this.binding = binding;
-    }
-
-    private synchronized IRubyObject doToggle(ThreadContext context, RubyThread _targetThread, Block block, boolean toggle) {
+    private IRubyObject doToggle(ThreadContext context, RubyThread _targetThread, Block block, boolean toggle) {
         if (block.isGiven()) {
-            boolean old = enabled;
-            try {
+            boolean old;
+            synchronized (this) {
+                old = enabled;
                 updateEnabled(context, _targetThread, toggle);
-                
+            }
+
+            // Not holding the monitor while the block runs, so other threads can enable or disable this TracePoint
+            try {
                 return block.yieldSpecific(context);
             } finally {
                 updateEnabled(context, _targetThread, old);
             }
         }
-        
-        IRubyObject old = asBoolean(context, enabled);
-        updateEnabled(context, _targetThread, toggle);
-        
-        return old;
+
+        synchronized (this) {
+            IRubyObject old = asBoolean(context, enabled);
+            updateEnabled(context, _targetThread, toggle);
+            return old;
+        }
     }
 
-    public void updateEnabled(ThreadContext context, RubyThread targetThread, boolean toggle) {
+    public synchronized void updateEnabled(ThreadContext context, RubyThread targetThread, boolean toggle) {
         if (toggle == enabled) return; // don't re-add or re-remove hook
         
-        enabled = toggle;
-        
         if (toggle) {
-            if (targetThread != null && !targetThread.isNil()) {
-                hook.threadToTrace = targetThread.getContext();
-            }
+            // before enabled, which hooks read first
+            hook.threadToTrace = targetThread == null ? null : targetThread.getFiberCurrentThread();
+            enabled = true;
             context.traceEvents.addEventHook(context, hook);
         } else {
-            hook.threadToTrace = null;
+            enabled = false;
             target = null;
             context.traceEvents.removeEventHook(hook);
         }
     }
 
-    private void checkInside(ThreadContext context) throws RaiseException {
-        if (!inside) throw runtimeError(context, "access from outside");
+    /**
+     * The event of the hook running on this thread. Like CRuby, which keeps it per execution context, this does not
+     * check which TracePoint the hook belongs to.
+     */
+    @CRuby(value = "get_trace_arg", file = "vm_trace.c")
+    private static Event currentEvent(ThreadContext context) throws RaiseException {
+        Event event = context.getTraceEvent();
+        if (event == null) throw runtimeError(context, "access from outside");
+        return event;
     }
+
+    /**
+     * The data of an event, kept on the thread while a TracePoint hook runs for it.
+     */
+    public record Event(String eventName, String file, int line, String name, IRubyObject type,
+                        IRubyObject exception, IRubyObject returnValue, IRubyObject binding) {}
 
     private static JavaSites.TracePointSites sites(ThreadContext context) {
         return context.sites.TracePoint;
@@ -519,13 +518,4 @@ public class TracePoint extends RubyObject {
     private TracePointEventHook hook;
     private volatile Target target;
     private volatile boolean enabled = false;
-    private String eventName;
-    private String file;
-    private int line;
-    private String name;
-    private IRubyObject type;
-    private IRubyObject exception;
-    private IRubyObject returnValue;
-    private IRubyObject binding;
-    private volatile boolean inside = false;
 }

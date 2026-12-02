@@ -16,10 +16,6 @@ project 'JRuby Complete' do
                message: 'The jruby-complete artifact is deprecated in favor of the jruby artifact.')
   end
 
-  extension 'org.jruby.maven:mavengem-wagon:2.0.2'
-
-  plugin_repository id: :mavengems, url: 'mavengem:https://rubygems.org'
-
   properties("polyglot.dump.pom": 'pom.xml',
              "polyglot.dump.readonly": true,
              "jruby.home": '${basedir}/../..',

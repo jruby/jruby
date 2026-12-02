@@ -31,7 +31,7 @@ describe "Data#to_h" do
 
     it "raises ArgumentError if the block is a lambda that takes one argument" do
       data = DataSpecs::Measure.new(amount: 42, unit: 'km')
-      -> { data.to_h(&-> pair { pair }) }.should raise_error(ArgumentError)
+      -> { data.to_h(&-> pair { pair }) }.should.raise(ArgumentError)
     end
 
     it "raises ArgumentError if block returns longer or shorter array" do

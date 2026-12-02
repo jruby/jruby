@@ -200,14 +200,14 @@ public class RubyRange extends RubyObject {
         if (beg < 0) {
             beg += len;
             if (beg < 0) {
-                if (err != 0) throw rangeError(context, beg + ".." + (isExclusive ? "." : "") + end + " out of range");
+                if (err != 0) throw rangeError(context, begin + ".." + (isExclusive ? "." : "") + this.end + " out of range");
                 return null;
             }
         }
 
         if (err == 0 || err == 2) {
             if (beg > len) {
-                if (err != 0) throw rangeError(context, beg + ".." + (isExclusive ? "." : "") + end + " out of range");
+                if (err != 0) throw rangeError(context, begin + ".." + (isExclusive ? "." : "") + this.end + " out of range");
                 return null;
             }
             if (end > len) end = len;
@@ -955,7 +955,7 @@ public class RubyRange extends RubyObject {
         long shortEnd = end - unit;
         if (unit < 0) {
             long i = b.getValue();
-            if (i > end) block.yield(context, asFixnum(context, i));
+            if (i > end || (!isExclusive && i == end)) block.yield(context, asFixnum(context, i));
             while (i > shortEnd) {
                 i += unit;
                 block.yield(context, asFixnum(context, i));
@@ -964,7 +964,7 @@ public class RubyRange extends RubyObject {
                 block.yield(context, asFixnum(context, i + unit));
         } else {
             long i = b.getValue();
-            if (i < end) block.yield(context, asFixnum(context, i));
+            if (i < end || (!isExclusive && i == end)) block.yield(context, asFixnum(context, i));
             while (i < shortEnd) {
                 i += unit;
                 block.yield(context, asFixnum(context, i));
