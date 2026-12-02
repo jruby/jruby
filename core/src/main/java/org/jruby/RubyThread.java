@@ -900,6 +900,8 @@ public class RubyThread extends RubyObject implements ExecutionContext {
 
     // CHECK_INTS
     public void pollThreadEvents(ThreadContext context) {
+        context.pendingEvents = false;
+
         if (anyInterrupted()) {
             executeInterrupts(context, false);
         }
@@ -2737,6 +2739,10 @@ public class RubyThread extends RubyObject implements ExecutionContext {
 
         // If this thread is sleeping or stopped, wake it
         notify();
+
+        // after the state change and the unblockers, so the next poll sees both (it clears the flag first)
+        ThreadContext context = getContext();
+        if (context != null) context.pendingEvents = true;
     }
 
     /**

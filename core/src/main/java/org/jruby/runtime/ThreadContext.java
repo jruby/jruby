@@ -99,8 +99,11 @@ public final class ThreadContext {
     private final static int INITIAL_SIZE = 10;
     private final static int INITIAL_FRAMES_SIZE = 10;
 
-    /** The number of calls after which to do a thread event poll */
-    private final static int CALL_POLL_COUNT = 0xFFF;
+    /**
+     * Set by RubyThread#interrupt when this context has thread events to handle, and checked by every
+     * {@link #callThreadPoll(ThreadContext)}. Starts set, so a thread polls once for events sent before it had a context.
+     */
+    public volatile boolean pendingEvents = true;
 
     // runtime, nil, and runtimeCache cached here for speed of access from any thread
     public final Ruby runtime;
@@ -803,15 +806,9 @@ public final class ThreadContext {
         thread.pollThreadEvents(this);
     }
 
-    public int callNumber = 0;
-
-    public int getCurrentTarget() {
-        return callNumber;
-    }
-
     @SuppressWarnings("AmbiguousMethodReference")
     public void callThreadPoll() {
-        if ((callNumber++ & CALL_POLL_COUNT) == 0) pollThreadEvents();
+        if (pendingEvents) pollThreadEvents();
     }
 
     /**
@@ -824,7 +821,7 @@ public final class ThreadContext {
     }
 
     public static void callThreadPoll(ThreadContext context) {
-        if ((context.callNumber++ & CALL_POLL_COUNT) == 0) context.pollThreadEvents();
+        if (context.pendingEvents) context.pollThreadEvents();
     }
 
     public void trace(RubyEvent event, String name, RubyModule implClass) {
