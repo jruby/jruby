@@ -2681,7 +2681,7 @@ public class IRRuntimeHelpers {
             // FIXME: Try and statically generate END linenumber instead of hacking it.
             int linenumber = line == -1 ? context.getLine() : line;
 
-            traceEvents.callEventHooks(context, event, filename, linenumber, name, selfBlock.getFrameClass(), value);
+            traceEvents.callEventHooks(context, event, filename, linenumber, name, traceClassFromBlock(selfBlock), value);
         }
     }
 
@@ -2690,7 +2690,16 @@ public class IRRuntimeHelpers {
         // FIXME: Try and statically generate END linenumber instead of hacking it.
         int linenumber = line == -1 ? context.getLine() : line;
 
-        context.traceEvents.callEventHooks(context, event, filename, linenumber, name, selfBlock.getFrameClass());
+        context.traceEvents.callEventHooks(context, event, filename, linenumber, name, traceClassFromBlock(selfBlock));
+    }
+
+    /**
+     * The class reported for a block's trace events: the class of the method the block runs in (or of the
+     * define_method method it is), or null for a block outside any method, such as one at the top level.
+     */
+    public static RubyModule traceClassFromBlock(Block block) {
+        Frame frame = block.getBinding().getFrame();
+        return frame.getName() == null ? null : frame.getKlazz();
     }
 
     public static void warnSetConstInRefinement(ThreadContext context, IRubyObject self) {

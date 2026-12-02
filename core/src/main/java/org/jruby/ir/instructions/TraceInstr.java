@@ -98,15 +98,31 @@ public class TraceInstr extends TwoOperandInstr {
         return new TraceInstr(d.decodeRubyEvent(), d.decodeOperand(), d.decodeSymbol(), d.decodeString(), d.decodeInt(), d.decodeOperand());
     }
 
+    // The interpreter engines call the overload below; this keeps the generic Instr path working with the
+    // lexical module as the class.
     @Override
     public Object interpret(ThreadContext context, StaticScope currScope, DynamicScope currDynScope, IRubyObject self, Object[] temp) {
+        return interpret(context, null, null, currScope, currDynScope, self, temp);
+    }
+
+    /**
+     * Report the event with the class the JIT reports: the class of the running method, or for a block body the
+     * class of the method the block runs in.
+     *
+     * @param implClass the running method's implementation class, or null in a block body
+     * @param selfBlock the running block, or null in a method body
+     */
+    public Object interpret(ThreadContext context, RubyModule implClass, Block selfBlock, StaticScope currScope, DynamicScope currDynScope, IRubyObject self, Object[] temp) {
         Object moduleValue = getModule().retrieve(context, self, currScope, currDynScope, temp);
         IRubyObject value = (IRubyObject) getValue().retrieve(context, self, currScope, currDynScope, temp);
         if (moduleValue instanceof Block block) {
             IRRuntimeHelpers.callTrace(context, block, value, getEvent(), getName(), getFilename(), getLinenumber());
+        } else if (implClass != null) {
+            IRRuntimeHelpers.callTrace(context, implClass, value, getEvent(), getName(), getFilename(), getLinenumber());
+        } else if (selfBlock != null) {
+            IRRuntimeHelpers.callTrace(context, selfBlock, value, getEvent(), getName(), getFilename(), getLinenumber());
         } else {
-            IRubyObject selfClass = (IRubyObject) moduleValue;
-            IRRuntimeHelpers.callTrace(context, selfClass, value, getEvent(), getName(), getFilename(), getLinenumber());
+            IRRuntimeHelpers.callTrace(context, (IRubyObject) moduleValue, value, getEvent(), getName(), getFilename(), getLinenumber());
         }
 
         return null;

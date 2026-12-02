@@ -213,16 +213,13 @@ public class TraceEventManager {
         if (context.isEventHooksEnabled()) {
             EventHook hooks[] = eventHooks;
 
+            // The class the method is defined in, without include/prepend wrappers. Code outside a method (top
+            // level, class bodies) has no name and no defined class, except :rescue events, which still carry the
+            // scope's name.
+            IRubyObject klass = name != null && type instanceof RubyModule module ? module.getDelegate() : context.nil;
+
             for (EventHook eventHook : hooks) {
                 if (eventHook.isInterestedInEvent(event)) {
-                    IRubyObject klass = context.nil;
-                    if (type instanceof RubyModule) {
-                        if (((RubyModule) type).isIncluded()) {
-                            klass = ((RubyModule) type).getOrigin();
-                        } else if (((RubyModule) type).isSingleton()) {
-                            klass = ((MetaClass) type).getAttached();
-                        }
-                    }
                     eventHook.event(context, event, file, line, name, klass, value);
                 }
             }
@@ -271,6 +268,8 @@ public class TraceEventManager {
 
             if (file == null) file = "(ruby)";
             if (type == null) type = context.nil;
+            // set_trace_func reports a singleton method's object, where TracePoint#defined_class gives its singleton class
+            if (type instanceof MetaClass metaClass) type = metaClass.getAttached();
 
             RubyBinding binding = RubyBinding.newBinding(context.runtime, context.currentBinding());
 
