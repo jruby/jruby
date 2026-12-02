@@ -5156,6 +5156,13 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
         return super.singletonClass(context);
     }
 
+    // A deduplicated String can't have a singleton class, so instance_eval and instance_exec run under the dummy
+    // class, as they do for an Integer. Defining a method there still raises "can't define singleton" (#8638).
+    @Override
+    protected RubyModule getInstanceEvalClass(ThreadContext context) {
+        return this instanceof FString ? context.runtime.getDummy() : super.getInstanceEvalClass(context);
+    }
+
     // MRI: get_pat_quoted (scan error checking portion)
     private static Object getScanPatternQuoted(ThreadContext context, IRubyObject pat) {
         pat = getPatternQuoted(context, pat);
