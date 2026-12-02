@@ -1,0 +1,115 @@
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns a Ruby::SourceRange with the location paths
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for receiver calls with arguments
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for receiver calls split across lines
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for safe navigation calls
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for .() call syntax
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for calls to send
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for index reads
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for index writes
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for explicit index write calls
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for attribute writes
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for binary operator calls split by a comment
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for unary operator calls
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for function calls
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for function calls without ()
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for variable calls
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for local variable operator assignments
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for index operator assignments failing while reading
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for index operator assignments failing in the operator
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for index operator assignments failing while writing
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for index operator assignments failing on an argument
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for attribute operator assignments failing while reading
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for attribute operator assignments failing in the operator
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for attribute operator assignments failing while writing
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for attribute operator assignments failing on the value
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for bare constants
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for qualified constants
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for qualified constants split across lines
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for top-level constants
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for constant operator assignments
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for constant operator assignments failing while reading
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for top-level ::constant operator assignments
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for top-level constant operator assignments
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for top-level constant operator assignments failing in the operator
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for top-level constant operator assignments failing on the value
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for top-level constant &&= assignments failing while reading
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for top-level ::constant &&= assignments failing while reading
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for constant &&= assignments failing while reading
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for constant operator assignments failing on the namespace
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for constant ||= assignments failing on the namespace
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for constant &&= assignments failing on the namespace
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for constant writes failing on the namespace
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for constant writes failing while reading the namespace
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for instance variable operator assignments
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for class variable operator assignments failing while reading
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for class variable operator assignments failing in the operator
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for index ||= assignments failing while reading
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for index ||= assignments failing while writing
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for index &&= assignments failing while reading
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for index &&= assignments failing while writing
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for attribute ||= assignments failing while reading
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for attribute ||= assignments failing while writing
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for attribute &&= assignments failing while reading
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for attribute &&= assignments failing while writing
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for safe navigation attribute operator assignments
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for multiple assignments with an attribute target
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for multiple assignments with a splat attribute target
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for multiple assignments with an index target
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for multiple assignments with a constant path target
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for multiple assignments converting the value
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for multiple assignments splatting the value
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for nested multiple assignments
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for destructuring block parameters
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for for loops with an attribute target
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for rescue with an attribute target
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for explicit #raise
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for calls failing while converting arguments
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for calls with brace blocks
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for calls with do-end blocks
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for calls with heredoc arguments
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for source with a data section
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for __END__ inside a heredoc
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for multibyte identifiers with byte columns
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for hard tabs
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for a missing final newline
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for very long source lines
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for -> { it } called with no arguments
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for lambda with rescue
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for def with rescue
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for block with it parameters
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for block with numbered parameters
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for lambda with numbered parameters
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for hash pattern with implicit key
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for hash pattern with value
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for hash pattern with rest
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for hash pattern rejecting extra keys
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for array pattern with splat
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for keyword hash with splat
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for keyword hash with association
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for array with splat
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for singleton class with rescue
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for class with rescue
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for module with rescue
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for symbol used for case equality
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for splat converted for a when clause
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for keyword argument omission call
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for splat returned from a method
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for symbol used for pattern matching
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the precise range for interpolated symbol
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the method definition for a method arity error
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns the call for the caller frame of a method arity error
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns a multiline method definition for a method arity error
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns a singleton method definition with spacing for a keyword arity error
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns a stabby lambda for an arity error
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns only the block for an arity error in a Kernel#lambda
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range returns only the block for an arity error in a define_method
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range propagates an error when the absolute source file no longer exists
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range raises when changed source has invalid syntax
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range validates changed source before looking up the node ID
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range raises when changed source has the same node ID layout
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range uses retained eval source and preserves its starting line
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range preserves the starting line for blocks in retained eval source
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range does not open an eval path even when it names an existing absolute file
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range does not treat an eval path named -e as command-line source
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range does not treat a method from eval named -e as command-line source
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Thread::Backtrace::Location#source_range works for -e source

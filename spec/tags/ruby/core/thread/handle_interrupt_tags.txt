@@ -1,0 +1,2 @@
+fails(Ruby 4.1: handle_interrupt does not defer default SIGINT/SIGTERM handling, Bug #22133):Thread.handle_interrupt defers the default SIGINT Interrupt until exiting the handle_interrupt block
+fails(Ruby 4.1: handle_interrupt does not defer default SIGINT/SIGTERM handling, Bug #22133):Thread.handle_interrupt defers the default SIGTERM SignalException until exiting the handle_interrupt block

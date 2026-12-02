@@ -33,3 +33,7 @@ fails:Thread::Backtrace::Location#label is correct for Object#label_top_method
 fails:Thread::Backtrace::Location#label is correct for M#module_eval_method
 fails:Thread::Backtrace::Location#label is correct for M.sdef_module_eval_method
 fails:Thread::Backtrace::Location#label is correct for ThreadBacktraceLocationSpecs.string_class_method
+fails(Ruby 4.1: backtrace label shows the original definition module, Bug #22197):Thread::Backtrace::Location#label shows the defining class for a method aliased in a subclass
+fails(Ruby 4.1: backtrace label shows the original definition module, Bug #22197):Thread::Backtrace::Location#label shows the source module for a method defined via define_method with an UnboundMethod from another module
+fails(Ruby 4.1: backtrace label shows the original definition module, Bug #22197):Thread::Backtrace::Location#label shows the source module for define_method with an UnboundMethod installed on a singleton class
+fails(Ruby 4.1: backtrace label shows the original definition module, Bug #22197):Thread::Backtrace::Location#label shows the source module for define_method with an UnboundMethod installed under its original name

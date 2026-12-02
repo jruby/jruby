@@ -1,0 +1,2 @@
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Ruby::SourceRange#inspect includes the absolute path and coordinates
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Ruby::SourceRange#inspect uses path when absolute_path is nil

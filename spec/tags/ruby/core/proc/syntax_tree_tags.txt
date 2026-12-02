@@ -1,0 +1,4 @@
+fails(Ruby 4.1: syntax_tree and Ruby::Prism not implemented, Bug #22379):Proc#syntax_tree currently returns a CallNode and not a BlockNode for a block
+fails(Ruby 4.1: syntax_tree and Ruby::Prism not implemented, Bug #22379):Proc#syntax_tree currently returns a CallNode and not a BlockNode for a block with rescue
+fails(Ruby 4.1: syntax_tree and Ruby::Prism not implemented, Bug #22379):Proc#syntax_tree returns a LambdaNode for a stabby lambda
+fails(Ruby 4.1: syntax_tree and Ruby::Prism not implemented, Bug #22379):Proc#syntax_tree returns a ForNode for a for-loop block
