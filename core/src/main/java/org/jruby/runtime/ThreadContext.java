@@ -102,6 +102,19 @@ public final class ThreadContext {
     /** The number of calls after which to do a thread event poll */
     private final static int CALL_POLL_COUNT = 0xFFF;
 
+    /**
+     * compile.checkpoint.mode=POLL: every checkpoint checks {@link #pendingEvents} instead of fully polling every
+     * 4096th one, and thread events no longer invalidate the checkpoint SwitchPoint
+     */
+    public static final boolean POLL_FLAG =
+            Options.COMPILE_CHECKPOINT_MODE.load() == RubyInstanceConfig.CheckpointMode.POLL;
+
+    /**
+     * POLL mode: set by RubyThread#interrupt when this context has thread events to handle. Starts set, so a thread
+     * polls once for events sent before it had a context.
+     */
+    public volatile boolean pendingEvents = true;
+
     // runtime, nil, and runtimeCache cached here for speed of access from any thread
     public final Ruby runtime;
     public final IRubyObject nil;
@@ -811,7 +824,11 @@ public final class ThreadContext {
 
     @SuppressWarnings("AmbiguousMethodReference")
     public void callThreadPoll() {
-        if ((callNumber++ & CALL_POLL_COUNT) == 0) pollThreadEvents();
+        if (POLL_FLAG) {
+            if (pendingEvents) pollThreadEvents();
+        } else if ((callNumber++ & CALL_POLL_COUNT) == 0) {
+            pollThreadEvents();
+        }
     }
 
     /**
@@ -824,7 +841,7 @@ public final class ThreadContext {
     }
 
     public static void callThreadPoll(ThreadContext context) {
-        if ((context.callNumber++ & CALL_POLL_COUNT) == 0) context.pollThreadEvents();
+        context.callThreadPoll();
     }
 
     public void trace(RubyEvent event, String name, RubyModule implClass) {
