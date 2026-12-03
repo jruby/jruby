@@ -1053,20 +1053,11 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
     }
 
     protected void mutateChilledString() {
-        byte savedFlags = flags;
-        flags &= ~(CHILLED_LITERAL|CHILLED_SYMBOL_TO_S);
-        if ((savedFlags & CHILLED_LITERAL) != 0) {
-            getRuntime().getWarnings().warnDeprecated("literal string will be frozen in the future");
-        } else if ((savedFlags & CHILLED_SYMBOL_TO_S) != 0) {
-            getRuntime().getWarnings().warnDeprecated("string returned by :" + value + ".to_s will be frozen in the future");
-        }
+        flags &= ~CHILLED_LITERAL;
+        getRuntime().getWarnings().warnDeprecated("literal string will be frozen in the future");
     }
 
     protected boolean isChilled() {
-        return (flags & (CHILLED_LITERAL | CHILLED_SYMBOL_TO_S)) != 0;
-    }
-
-    protected boolean isChilledLiteral() {
         return (flags & CHILLED_LITERAL) != 0;
     }
 
@@ -1236,13 +1227,8 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
         }
 
         protected void mutateChilledString() {
-            byte savedFlags = flags;
-            flags &= ~(CHILLED_LITERAL|CHILLED_SYMBOL_TO_S);
-            if ((savedFlags & CHILLED_LITERAL) != 0) {
-                getRuntime().getWarnings().warnDeprecated("literal string will be frozen in the future, the string was created here: " + file + ":" + line);
-            } else {
-                super.mutateChilledString();
-            }
+            flags &= ~CHILLED_LITERAL;
+            getRuntime().getWarnings().warnDeprecated("literal string will be frozen in the future, the string was created here: " + file + ":" + line);
         }
     }
 
@@ -7464,7 +7450,7 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
 
     @JRubyMethod @JRubyAPI
     public IRubyObject freeze(ThreadContext context) {
-        if (isChilled()) flags &= ~(CHILLED_LITERAL|CHILLED_SYMBOL_TO_S);
+        if (isChilled()) flags &= ~CHILLED_LITERAL;
         if (isFrozen()) return this;
         resize(size());
         return super.freeze(context);
@@ -7475,8 +7461,12 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
         return this;
     }
 
+    /**
+     * @deprecated Symbol#to_s returns a frozen String since Ruby 4.1, so there is no chilled Symbol#to_s String
+     * anymore. This does nothing and returns this String unchanged.
+     */
+    @Deprecated(since = "10.1.4.0")
     public RubyString chill_symbol_string() {
-        flags |= CHILLED_SYMBOL_TO_S;
         return this;
     }
 

@@ -94,6 +94,10 @@ public final class StringSupport {
     public static final int CR_VALID     = 0b00100000;
 
     public static final int CHILLED_LITERAL = 0b00000001;
+    /**
+     * @deprecated Symbol#to_s returns a frozen String since Ruby 4.1, so no String carries this flag.
+     */
+    @Deprecated(since = "10.1.4.0")
     public static final int CHILLED_SYMBOL_TO_S = 0b00000010;
 
     public static final int CR_BROKEN    = CR_7BIT | CR_VALID;
