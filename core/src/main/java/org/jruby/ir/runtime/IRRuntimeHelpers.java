@@ -2652,8 +2652,10 @@ public class IRRuntimeHelpers {
         TraceEventManager traceEvents = context.traceEvents;
         if (traceEvents.hasEventHooks()) {
             RubyStackTraceElement backtraceElement = context.getSingleBacktrace();
-            String file = backtraceElement.getFileName();
-            int line = backtraceElement.getLineNumber();
+
+            // No Ruby frame on the stack (e.g. an interrupt delivered while the runtime joins threads at exit)
+            String file = backtraceElement == null ? "" : backtraceElement.getFileName();
+            int line = backtraceElement == null ? 0 : backtraceElement.getLineNumber();
 
             // FIXME: Try and statically generate END linenumber instead of hacking it.
             int linenumber = line == -1 ? context.getLine() : line;
