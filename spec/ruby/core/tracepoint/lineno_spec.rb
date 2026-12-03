@@ -27,6 +27,20 @@ describe 'TracePoint#lineno' do
     lines.should == [__LINE__ - 4, __LINE__ - 3, __LINE__ - 3, __LINE__ - 3]
   end
 
+  it 'is reported for a method definition' do
+    obj = Object.new
+    lines = []
+    tp = TracePoint.new(:line) { |t|
+      next unless TracePointSpec.target_thread?
+      lines << t.lineno if t.path == __FILE__
+    }
+    tp.enable do
+      def obj.m
+      end
+    end
+    lines.should == [__LINE__ - 3]
+  end
+
   it 'raises RuntimeError if accessed from outside' do
     tp = TracePoint.new(:line) {}
     -> { tp.lineno }.should.raise(RuntimeError, 'access from outside')
