@@ -1,1 +1,2 @@
 fails:Regexp.compile given a non-String/Regexp raises TypeError if #to_str returns non-String value
+fails(Ruby 4.1: Regexp instances frozen, Feature #8948, fixed by https://github.com/jruby/jruby/pull/10128):Regexp.compile is frozen

@@ -1,0 +1,15 @@
+fails(Ruby 4.1: source_range not implemented, Feature #22212):UnboundMethod#source_range sets absolute_path to the real path of the source file
+fails(Ruby 4.1: source_range not implemented, Feature #22212):UnboundMethod#source_range sets path to the source location path
+fails(Ruby 4.1: source_range not implemented, Feature #22212):UnboundMethod#source_range works for singleton methods
+fails(Ruby 4.1: source_range not implemented, Feature #22212):UnboundMethod#source_range works for multi-line methods
+fails(Ruby 4.1: source_range not implemented, Feature #22212):UnboundMethod#source_range works for UTF-8 method names and returns byte columns
+fails(Ruby 4.1: source_range not implemented, Feature #22212):UnboundMethod#source_range works for inline methods
+fails(Ruby 4.1: source_range not implemented, Feature #22212):UnboundMethod#source_range does not cover a heredoc spanning beyond an inline method
+fails(Ruby 4.1: source_range not implemented, Feature #22212):UnboundMethod#source_range does not cover a heredoc spanning beyond a regular method
+fails(Ruby 4.1: source_range not implemented, Feature #22212):UnboundMethod#source_range works for methods defined with define_method
+fails(Ruby 4.1: source_range not implemented, Feature #22212):UnboundMethod#source_range returns the same range for an unbound method as the method reports
+fails(Ruby 4.1: source_range not implemented, Feature #22212):UnboundMethod#source_range returns nil for core methods
+fails(Ruby 4.1: source_range not implemented, Feature #22212):UnboundMethod#source_range sets path when absolute_path is nil
+fails(Ruby 4.1: source_range not implemented, Feature #22212):UnboundMethod#source_range sets #absolute_path to nil even if an absolute path is given to eval
+fails(Ruby 4.1: source_range not implemented, Feature #22212):UnboundMethod#source_range considers eval's start line
+fails(Ruby 4.1: source_range not implemented, Feature #22212):UnboundMethod#source_range returns nil if the method is not defined in Ruby

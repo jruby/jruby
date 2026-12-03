@@ -1,0 +1,3 @@
+fails(Ruby 4.1: syntax_tree and Ruby::Prism not implemented, Bug #22379):Method#syntax_tree returns a DefNode for a def method
+fails(Ruby 4.1: syntax_tree and Ruby::Prism not implemented, Bug #22379):Method#syntax_tree currently returns a CallNode for a define_method method
+fails(Ruby 4.1: syntax_tree and Ruby::Prism not implemented, Bug #22379):Method#syntax_tree currently returns a CallNode for a define_method(name, &proc) method

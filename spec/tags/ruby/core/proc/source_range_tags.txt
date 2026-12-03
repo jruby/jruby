@@ -1,0 +1,18 @@
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Proc#source_range sets absolute_path to the real path of the source file
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Proc#source_range sets path to the source location path
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Proc#source_range works for proc {}
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Proc#source_range works for Proc.new {}
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Proc#source_range works for lambda {}
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Proc#source_range works for -> {}
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Proc#source_range works with multibyte characters and return byte columns
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Proc#source_range works for multi-line procs
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Proc#source_range works for returned blocks
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Proc#source_range works for blocks passed to calls with receivers
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Proc#source_range uses the '}' as the end bound for a Proc with a heredoc inside
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Proc#source_range works for for-loop body procs
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Proc#source_range works for define_method & to_proc
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Proc#source_range returns the same range for a proc-ified method as the method reports
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Proc#source_range returns nil for a core method that has been proc-ified
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Proc#source_range sets #path when #absolute_path is nil
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Proc#source_range sets #absolute_path to nil even if an absolute path is given to eval
+fails(Ruby 4.1: source_range not implemented, Feature #22212):Proc#source_range considers eval's start line

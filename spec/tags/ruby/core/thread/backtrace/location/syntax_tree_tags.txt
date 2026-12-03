@@ -1,0 +1,1 @@
+fails(Ruby 4.1: syntax_tree and Ruby::Prism not implemented, Bug #22379):Thread::Backtrace::Location#syntax_tree returns a CallNode for the first location from caller_locations
