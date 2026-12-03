@@ -17,10 +17,10 @@ import org.jruby.ast.util.ArgsUtil;
 import org.jruby.exceptions.FiberKill;
 import org.jruby.exceptions.JumpException;
 import org.jruby.exceptions.RaiseException;
+import org.jruby.exceptions.ThreadKill;
 import org.jruby.ir.operands.IRException;
 import org.jruby.ir.runtime.IRBreakJump;
 import org.jruby.ir.runtime.IRReturnJump;
-import org.jruby.javasupport.JavaUtil;
 import org.jruby.runtime.Block;
 import org.jruby.runtime.ExecutionContext;
 import org.jruby.runtime.Helpers;
@@ -221,7 +221,7 @@ public class ThreadFiber extends RubyObject implements ExecutionContext {
             return exception.toThrowable();
         }
 
-        return (RuntimeException) request.data;
+        return Helpers.throwExceptionT((Throwable) request.data);
     }
 
     private static void fiberCalledAcrossThreads(Ruby runtime) {
@@ -258,80 +258,29 @@ public class ThreadFiber extends RubyObject implements ExecutionContext {
         // push should not block and does not check interrupts
         targetFiberData.queue.push(context, request);
 
-        // At this point we consider ourselves "in" the resume, so we need to make an effort to propagate any interrupt
-        // raise to the fiber. We forward the exception using the interrupt mechanism and then try once more to let the
-        // fiber deal with the exception and either re-raise it or handle it and give us a non-exceptional result. If
-        // the second pop is interrupted, either the fiber has propagated the exception back to us or we are being
-        // interrupted again and must abandon the fiber.
+        // While we wait, the fiber we switched to takes Thread#raise and Thread#kill; pop does not check for them.
+        // pop only raises when our queue was shut down, and then the exception is ours.
 
         FiberRequest result;
         try {
             result = currentFiberData.queue.pop(context);
-        } catch (RaiseException re) {
-            handleExceptionDuringExchange(context, currentFiberData, targetFiberData, re);
-
-            // if we get here, we forwarded exception so try once more
-            result = currentFiberData.queue.pop(context);
         } finally {
             // MRI: fiber_switch re-reads the current fiber; control can return into a different one
             if (currentFiberData.blocking) context.getFiberCurrentThread().incrementBlocking();
-
-            // MRI: fiber_restore_thread, th->ec now belongs to us again
-            context.getFiberCurrentThread().setRunningFiberThread(context.getThread());
-
-            context.trace(RubyEvent.FIBER_SWITCH, "resume", context.runtime.getFiber());
         }
+
+        // MRI: fiber_restore_thread, th->ec now belongs to us again
+        context.getFiberCurrentThread().setRunningFiberThread(context.getThread());
+
+        // MRI: fiber_switch, RUBY_VM_CHECK_INTS once we are running again, before the switch event
+        context.pollThreadEvents();
+
+        context.trace(RubyEvent.FIBER_SWITCH, "resume", context.runtime.getFiber());
 
         // MRI: fiber_check_killed, for a kill that arrived while we were switched away
         if (checkKilled && currentFiberData.killed) throw new FiberKill();
 
         return result;
-    }
-
-    /**
-     * Handle exceptions raised while exchanging data with a fiber.
-     *
-     * The rules work like this:
-     *
-     * <ul>
-     *     <li>If the thread has called Fiber#resume on the fiber and an interrupt is sent to the thread,
-     *     forward it to the fiber</li>
-     *     <li>If the fiber has called Fiber.yield and an interrupt is sent to the fiber (e.g. Timeout.timeout(x) { Fiber.yield })
-     *     forward it to the fiber's parent thread.</li>
-     * </ul>
-     *
-     * @param context
-     * @param currentFiberData
-     * @param targetFiberData
-     * @param re
-     */
-    private static void handleExceptionDuringExchange(ThreadContext context, FiberData currentFiberData, FiberData targetFiberData, RaiseException re) {
-        // If we received a LJC we need to bubble it out
-        if (context.runtime.getLocalJumpError().isInstance(re.getException())) {
-            throw re;
-        }
-
-        // If we were trying to yield but our queue has been shut down,
-        // let the exception bubble out and (ideally) kill us.
-        if (currentFiberData.queue.isShutdown()) {
-            throw re;
-        }
-
-        // re-raise if the target fiber has been shut down
-        if (targetFiberData.queue.isShutdown()) {
-            throw re;
-        }
-
-        // Otherwise, we want to forward the exception to the target fiber
-        // since it has the ball
-        final ThreadFiber fiber = targetFiberData.fiber.get();
-        final RubyThread fiberThread = fiber == null ? null : fiber.thread;
-        if ( fiberThread != null && fiber.alive() ) {
-            fiberThread.raise(re.getException());
-        } else {
-            // target fiber has gone away, it's our ball now
-            throw re;
-        }
     }
 
     @JRubyMethod(rest = true)
@@ -589,13 +538,10 @@ public class ThreadFiber extends RubyObject implements ExecutionContext {
         }
     }
 
-    // forward a control-flow exception to whoever regains control, if it is still around
-    private static void raiseInReturnFiber(FiberData data, IRubyObject exception) {
-        ThreadFiber target = returnFiber(data);
-        if (target == null) return;
-
-        RubyThread thread = target.thread;
-        if (thread != null) thread.raise(exception);
+    // raise a RubyException or Java Throwable in whoever regains control, if it is still around. It goes through
+    // the queue, as the waiting fiber does not check interrupts
+    private static void raiseInReturnFiber(ThreadContext context, FiberData data, Object exception) {
+        pushToReturnFiber(context, data, new FiberRequest(exception, RequestType.RAISE));
     }
 
     // hand a result back to whoever regains control, if it is still around
@@ -680,20 +626,32 @@ public class ThreadFiber extends RubyObject implements ExecutionContext {
                     } catch (FiberKill fk) {
                         // push a final result and quietly die
                         pushToReturnFiber(ctxt, data, new FiberRequest(ctxt.nil, RequestType.DATA));
+                    } catch (ThreadKill tk) {
+                        ThreadFiber tf = data.fiber.get();
+                        if (tf == null || tf.data == null) {
+                            // Finalized: nobody waits for this fiber. Check this first: when the thread is dying too,
+                            // passing the kill on would wake a fiber that transferred away while another one runs.
+                        } else if (data.parent.isKilled()) {
+                            // MRI: rb_fiber_start hands a Thread#kill on to the next fiber, so the whole thread dies.
+                            raiseInReturnFiber(ctxt, data, tk);
+                        } else {
+                            // Only this fiber's own thread was killed: end like Fiber#kill
+                            pushToReturnFiber(ctxt, data, new FiberRequest(ctxt.nil, RequestType.DATA));
+                        }
                     } catch (JumpException.FlowControlException fce) {
-                        raiseInReturnFiber(data, fce.buildException(context.runtime).getException());
+                        raiseInReturnFiber(ctxt, data, fce.buildException(context.runtime).getException());
                     } catch (IRBreakJump bj) {
                         // This is one of the rare cases where IR flow-control jumps
                         // leaks into the runtime impl.
-                        raiseInReturnFiber(data, ((RaiseException) IRException.BREAK_LocalJumpError.getException(context.runtime)).getException());
+                        raiseInReturnFiber(ctxt, data, ((RaiseException) IRException.BREAK_LocalJumpError.getException(context.runtime)).getException());
                     } catch (IRReturnJump rj) {
                         // This is one of the rare cases where IR flow-control jumps
                         // leaks into the runtime impl.
-                        raiseInReturnFiber(data, ((RaiseException) IRException.RETURN_LocalJumpError.getException(context.runtime)).getException());
+                        raiseInReturnFiber(ctxt, data, ((RaiseException) IRException.RETURN_LocalJumpError.getException(context.runtime)).getException());
                     } catch (RaiseException re) {
                         pushToReturnFiber(ctxt, data, new FiberRequest(re.getException().toThrowable(), RequestType.RAISE));
                     } catch (Throwable t) {
-                        raiseInReturnFiber(data, JavaUtil.convertJavaToUsableRubyObject(context.runtime, t));
+                        raiseInReturnFiber(ctxt, data, t);
                     } finally {
                         thread.setName(oldName);
                     }
