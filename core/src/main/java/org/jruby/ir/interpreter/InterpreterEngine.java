@@ -31,6 +31,7 @@ import org.jruby.ir.instructions.ReceiveMethodCoverageInstr;
 import org.jruby.ir.instructions.RuntimeHelperCall;
 import org.jruby.ir.instructions.SaveBindingVisibilityInstr;
 import org.jruby.ir.instructions.ToggleBacktraceInstr;
+import org.jruby.ir.instructions.TraceInstr;
 import org.jruby.ir.instructions.boxing.AluInstr;
 import org.jruby.ir.instructions.boxing.BoxBooleanInstr;
 import org.jruby.ir.instructions.boxing.BoxFixnumInstr;
@@ -446,7 +447,7 @@ public class InterpreterEngine {
                 ((CoverBranchInstr) instr).cover(context);
                 break;
             case TRACE:
-                instr.interpret(context, currScope, currDynScope, self, temp);
+                ((TraceInstr) instr).interpret(context, implClass, block, currScope, currDynScope, self, temp);
                 break;
         }
     }
