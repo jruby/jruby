@@ -39,6 +39,15 @@ describe "Struct#values_at" do
     it "supports beginningless Range" do
       @movie.values_at(..2).should == ["Sympathy for Mr. Vengeance", "Chan-wook Park", 2002]
     end
+
+    it "accepts an object that responds to #begin, #end and #exclude_end?" do
+      range = mock("range")
+      range.should_receive(:begin).and_return(1)
+      range.should_receive(:end).and_return(2)
+      range.should_receive(:exclude_end?).and_return(false)
+
+      @movie.values_at(range).should == ["Chan-wook Park", 2002]
+    end
   end
 
   it "supports multiple integer Ranges" do

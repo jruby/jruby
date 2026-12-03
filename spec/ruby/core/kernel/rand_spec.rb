@@ -181,6 +181,15 @@ describe "Kernel#rand" do
     rand(Time.now..Time.now).should.instance_of?(Time)
   end
 
+  it "accepts an object that responds to #begin, #end and #exclude_end?" do
+    range = mock("range")
+    range.should_receive(:begin).and_return(42)
+    range.should_receive(:end).and_return(42)
+    range.should_receive(:exclude_end?).and_return(false)
+
+    rand(range).should.eql?(42)
+  end
+
   it "is random on boot" do
     results = 2.times.map {
       out = ruby_exe('p rand', options: '--disable-gems')
