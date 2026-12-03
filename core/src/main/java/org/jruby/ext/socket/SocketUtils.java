@@ -37,6 +37,7 @@ import org.jruby.Ruby;
 import org.jruby.RubyArray;
 import org.jruby.RubyBasicObject;
 import org.jruby.RubyClass;
+import org.jruby.RubyFixnum;
 import org.jruby.RubyInteger;
 import org.jruby.RubyNumeric;
 import org.jruby.RubyString;
@@ -104,10 +105,11 @@ public class SocketUtils {
     }
 
     public static IRubyObject gethostbyaddr(ThreadContext context, IRubyObject[] args) {
-        var ret0 = newString(context, Sockaddr.addressFromString(context.runtime, args[0].convertToString().toString()).getCanonicalHostName());
+        RubyString addr = args[0].convertToString();
+        var ret0 = newString(context, Sockaddr.addressFromString(context.runtime, addr.toString()).getCanonicalHostName());
         var ret1 = newEmptyArray(context);
         var ret2 = asFixnum(context, 2); // AF_INET
-        var ret3 = args[0];
+        var ret3 = addr;
 
         return RubyArray.newArray(context.runtime, ret0, ret1, ret2, ret3);
     }
@@ -285,7 +287,8 @@ public class SocketUtils {
 
         Sock sock = socktype.isNil() ? SOCK_STREAM : sockFromArg(context, socktype);
 
-        if(port instanceof RubyString) {
+        // like port_str() in CRuby, a port that is not a Fixnum is a service name converted with #to_str
+        if (!port.isNil() && !(port instanceof RubyFixnum)) {
             port = getservbyname(context, new IRubyObject[]{port});
         }
 
@@ -327,6 +330,11 @@ public class SocketUtils {
         int flags = args.length == 2 ? toInt(context, args[1]) : 0;
         IRubyObject arg0 = args[0];
         String host, port;
+
+        // like sock_s_getnameinfo() in CRuby: a sockaddr String (#to_str) first, then an Array (#to_ary)
+        IRubyObject tmp = TypeConverter.checkStringType(context.runtime, arg0);
+        if (tmp.isNil()) tmp = TypeConverter.checkArrayType(context, arg0);
+        if (!tmp.isNil()) arg0 = tmp;
 
         if (arg0 instanceof RubyArray ary) {
             final int len = ary.size();

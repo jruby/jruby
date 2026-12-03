@@ -113,6 +113,14 @@ describe 'Socket.getnameinfo' do
         -> { Socket.getnameinfo([family_name]) }.should raise_error(ArgumentError)
       end
 
+      it 'converts the first argument with #to_ary' do
+        addr = mock(:addr)
+        addr.should_receive(:to_ary).and_return(@addr)
+
+        flags = Socket::NI_NUMERICHOST | Socket::NI_NUMERICSERV
+        Socket.getnameinfo(addr, flags).should == Socket.getnameinfo(@addr, flags)
+      end
+
       platform_is_not :windows do
         describe 'using NI_NUMERICHOST as the flag' do
           it 'returns an Array containing the numeric hostname and service name' do

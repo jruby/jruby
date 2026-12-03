@@ -36,6 +36,18 @@ describe "BasicSocket#setsockopt" do
     end
   end
 
+  it "converts the linger value with #to_str" do
+    linger = mock("linger")
+    linger.should_receive(:to_str).and_return([64, 64].pack("ii"))
+    @sock.setsockopt(Socket::SOL_SOCKET, Socket::SO_LINGER, linger).should == 0
+    n = @sock.getsockopt(Socket::SOL_SOCKET, Socket::SO_LINGER).to_s
+    if (n.size == 8) # linger struct on some platforms, not just a value
+      n.unpack('ii')[1].should == 64
+    else
+      n.should == [64].pack("i")
+    end
+  end
+
   platform_is_not :windows do
     it "raises EINVAL if passed wrong linger value" do
       -> do
