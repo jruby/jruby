@@ -900,6 +900,8 @@ public class RubyThread extends RubyObject implements ExecutionContext {
 
     // CHECK_INTS
     public void pollThreadEvents(ThreadContext context) {
+        if (ThreadContext.POLL_FLAG) context.pendingEvents = false;
+
         if (anyInterrupted()) {
             executeInterrupts(context, false);
         }
@@ -2301,7 +2303,8 @@ public class RubyThread extends RubyObject implements ExecutionContext {
         pendingInterruptQueue.add(v);
         pendingInterruptQueueChecked = false;
 
-        getRuntime().getCheckpointInvalidator().invalidate();
+        // in POLL mode the interrupt() that follows every enqueue sets the target's pendingEvents
+        if (!ThreadContext.POLL_FLAG) getRuntime().getCheckpointInvalidator().invalidate();
     }
 
     /**
@@ -2737,6 +2740,12 @@ public class RubyThread extends RubyObject implements ExecutionContext {
 
         // If this thread is sleeping or stopped, wake it
         notify();
+
+        // after the state change and the unblockers, so the next poll sees both (it clears the flag first)
+        if (ThreadContext.POLL_FLAG) {
+            ThreadContext context = getContext();
+            if (context != null) context.pendingEvents = true;
+        }
     }
 
     /**
