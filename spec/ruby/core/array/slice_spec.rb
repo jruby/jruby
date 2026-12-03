@@ -182,6 +182,17 @@ describe "Array#slice!" do
     a.should == [3, 4]
   end
 
+  it "accepts an object that responds to #begin, #end and #exclude_end?" do
+    range = mock("range")
+    range.should_receive(:begin).and_return(1)
+    range.should_receive(:end).and_return(2)
+    range.should_receive(:exclude_end?).and_return(false)
+
+    a = [1, 2, 3, 4]
+    a.slice!(range).should == [2, 3]
+    a.should == [1, 4]
+  end
+
   describe "with a subclass of Array" do
     before :each do
       @array = ArraySpecs::MyArray[1, 2, 3, 4, 5]
