@@ -182,4 +182,11 @@ describe "BigDecimal#add" do
       @one.add(@one, -10)
     }.should raise_error(ArgumentError)
   end
+
+  it "converts the precision argument with #to_int" do
+    precision = mock("precision")
+    precision.should_receive(:to_int).and_return(3)
+
+    BigDecimal("1.23456").add(@one, precision).should == BigDecimal("2.23")
+  end
 end
