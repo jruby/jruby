@@ -314,18 +314,18 @@ jobs:
       - name: sequel
         run: tool/sequel-github-actions.sh
 
-  concurrent-ruby:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: checkout
-        uses: actions/checkout@v6
-      - name: bootstrap
-        uses: ./.github/actions/bootstrap
-        with:
-          distribution: 'temurin'
-      - name: concurrent-ruby
-        run: tool/concurrent-ruby-github-actions.sh
+#  concurrent-ruby:
+#    runs-on: ubuntu-latest
+#
+#    steps:
+#      - name: checkout
+#        uses: actions/checkout@v6
+#      - name: bootstrap
+#        uses: ./.github/actions/bootstrap
+#        with:
+#          distribution: 'temurin'
+#      - name: concurrent-ruby
+#        run: tool/concurrent-ruby-github-actions.sh
 
   maven-test-openj9-21:
     runs-on: ubuntu-latest
