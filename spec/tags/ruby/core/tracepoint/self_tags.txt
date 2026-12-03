@@ -1,2 +1,5 @@
 debug:TracePoint#self return the trace object from event
 fails:TracePoint#self return the trace object from event
+debug:TracePoint#self returns the receiver for :call and :return of a method defined with define_method, in the method's binding
+debug:TracePoint#self returns the receiver for :return alone of a method defined with define_method, after it has been called many times
+debug:TracePoint#self returns the receiver for :return of a method defined with define_method when enabled during the call

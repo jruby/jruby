@@ -275,6 +275,9 @@ public class TracePoint extends RubyObject {
 
         EnumMap<RubyEvent, Map<String, Set<Integer>>> found = new EnumMap<>(RubyEvent.class);
         collectTargetEvents(scope, hook.eventSet(), line, found);
+        if (target instanceof AbstractRubyMethod method && method.getMethod().getRealMethod() instanceof ProcMethod procMethod) {
+            addProcMethodEvents(procMethod.getName(), scope, hook.eventSet(), found);
+        }
 
         // Without --debug no trace instructions are built and nothing can be found. Enable anyway instead of
         // raising, so code that targets a method still runs. The hook then fires no events.
@@ -296,13 +299,26 @@ public class TracePoint extends RubyObject {
             if (real instanceof AbstractIRMethod irMethod) {
                 scope = irMethod.getIRScope();
             } else if (real instanceof ProcMethod procMethod) {
-                scope = blockScope(procMethod.getProc());
+                scope = procMethod.getClosure();
             }
         }
 
         if (scope == null) throw argumentError(context, "specified target is not supported");
 
         return scope;
+    }
+
+    // A method from define_method has no trace instructions of its own. ProcMethod fires its :call and :return on the
+    // first and last line of its block, like the block's :b_call and :b_return (IR lines are 0-based). The fallback
+    // :return in ProcMethod.callTraced uses the same last line, so a change to either line must change both.
+    private static void addProcMethodEvents(String name, IRScope block, EnumSet<RubyEvent> events,
+                                            EnumMap<RubyEvent, Map<String, Set<Integer>>> found) {
+        if (events.contains(RubyEvent.CALL)) addTargetEvent(found, RubyEvent.CALL, name, block.getLine() + 1);
+        if (events.contains(RubyEvent.RETURN)) addTargetEvent(found, RubyEvent.RETURN, name, block.getEndLine() + 1);
+    }
+
+    private static void addTargetEvent(EnumMap<RubyEvent, Map<String, Set<Integer>>> found, RubyEvent event, String name, int line) {
+        found.computeIfAbsent(event, e -> new HashMap<>()).computeIfAbsent(name, n -> new HashSet<>()).add(line);
     }
 
     // Procs from Method#to_proc or Symbol#to_proc have no Ruby code of their own
@@ -329,9 +345,7 @@ public class TracePoint extends RubyObject {
                 int line = trace.getLinenumber();
                 if (trace.getEvent() == RubyEvent.LINE && targetLine != 0 && targetLine != line) continue;
 
-                found.computeIfAbsent(trace.getEvent(), e -> new HashMap<>())
-                        .computeIfAbsent(scopeName(trace.getName()), n -> new HashSet<>())
-                        .add(line);
+                addTargetEvent(found, trace.getEvent(), scopeName(trace.getName()), line);
             }
         }
 

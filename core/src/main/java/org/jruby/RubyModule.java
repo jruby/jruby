@@ -3047,7 +3047,8 @@ public class RubyModule extends RubyObject {
 
         // If we know it comes from IR we can convert this directly to a method and
         // avoid overhead of invoking it as a block
-        if (block.getBody() instanceof IRBlockBody body &&
+        // With --debug it stays a block, which fires :b_call and :b_return besides the :call and :return of a method.
+        if (block.getBody() instanceof IRBlockBody body && !RubyInstanceConfig.FULL_TRACE_ENABLED &&
                 instanceConfig(context).getCompileMode().shouldJIT()) { // FIXME: Once Interp and Mixed Methods are one class we can fix this to work in interp mode too.
             IRClosure closure = body.getScope();
 

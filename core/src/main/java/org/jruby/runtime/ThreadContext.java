@@ -57,6 +57,7 @@ import org.jruby.exceptions.Unrescuable;
 import org.jruby.ext.fiber.ThreadFiber;
 import org.jruby.ext.tracepoint.TracePoint;
 import org.jruby.internal.runtime.methods.DynamicMethod;
+import org.jruby.internal.runtime.methods.ProcMethod;
 import org.jruby.ir.JIT;
 import org.jruby.parser.StaticScope;
 import org.jruby.runtime.backtrace.BacktraceData;
@@ -219,6 +220,18 @@ public final class ThreadContext {
         MethodCoverage coverage = pendingMethodCoverage;
         if (coverage != null) pendingMethodCoverage = null;
         return coverage;
+    }
+
+    // With --debug: the innermost define_method call on this thread (linked to outer calls). Its block fires the
+    // method's :call and :return.
+    private ProcMethod.Call procMethodCall;
+
+    public ProcMethod.Call getProcMethodCall() {
+        return procMethodCall;
+    }
+
+    public void setProcMethodCall(ProcMethod.Call call) {
+        procMethodCall = call;
     }
 
     /**
