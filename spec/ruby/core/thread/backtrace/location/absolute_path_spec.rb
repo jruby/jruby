@@ -88,6 +88,17 @@ describe 'Thread::Backtrace::Location#absolute_path' do
         load @symlink
         ScratchPad.recorded.should == [@symlink, realpath]
       end
+
+      it "returns a canonical path without symlinks for the main script, even when the symlink is removed" do
+        script = fixture(__FILE__, "absolute_path_main_symlink.rb")
+        symlink = tmp("symlink_main.rb")
+        File.symlink(script, symlink)
+        begin
+          ruby_exe(symlink).should == "#{File.realpath(script)}\n"
+        ensure
+          rm_r symlink if File.symlink?(symlink)
+        end
+      end
     end
   end
 end
