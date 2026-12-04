@@ -104,6 +104,7 @@ import org.jruby.exceptions.MainExitException;
 import org.jruby.exceptions.RaiseException;
 import org.jruby.ext.JRubyPOSIXHandler;
 import org.jruby.ext.coverage.CoverageData;
+import org.jruby.ext.objspace.AllocationTracer;
 import org.jruby.ext.ffi.FFI;
 import org.jruby.ext.fiber.ThreadFiber;
 import org.jruby.ext.fiber.ThreadFiberLibrary;
@@ -5694,8 +5695,12 @@ public final class Ruby implements Constantizable {
     private static final ObjectSpacer DISABLED_OBJECTSPACE = (runtime, useObjectSpace, object) -> {
     };
 
+    // Allocation tracing hooks in here, so it costs nothing unless ObjectSpace was enabled at boot (-X+O)
     private static final ObjectSpacer ENABLED_OBJECTSPACE = (runtime, useObjectSpace, object) -> {
         if (useObjectSpace) runtime.objectSpace.add(object);
+
+        AllocationTracer tracer = runtime.activeAllocationTracer;
+        if (tracer != null) tracer.record(runtime, object);
     };
 
     private final ObjectSpacer objectSpacer;
@@ -5703,6 +5708,60 @@ public final class Ruby implements Constantizable {
     public void addToObjectSpace(boolean useObjectSpace, IRubyObject object) {
         objectSpacer.addToObjectSpace(this, useObjectSpace, object);
     }
+
+    /**
+     * Whether allocations can be traced: only when ObjectSpace was enabled at boot with -X+O.
+     */
+    public boolean isAllocationTracingAvailable() {
+        return objectSpacer == ENABLED_OBJECTSPACE;
+    }
+
+    /**
+     * Start recording where objects are allocated, for objspace's trace_object_allocations. Calls nest.
+     * Does nothing unless {@link #isAllocationTracingAvailable()}.
+     */
+    @CRuby(value = "trace_object_allocations_start", file = "ext/objspace/object_tracing.c",
+            note = "nesting count")
+    public void startAllocationTracing() {
+        if (!isAllocationTracingAvailable()) return;
+
+        synchronized (allocationTracingLock) {
+            if (allocationTracingDepth++ > 0) return;
+
+            AllocationTracer tracer = getAllocationTracer();
+            tracer.startSession();
+            activeAllocationTracer = tracer;
+        }
+    }
+
+    /**
+     * Stop one level of allocation tracing; the last call stops recording. Extra calls do nothing.
+     */
+    @CRuby(value = "trace_object_allocations_stop", file = "ext/objspace/object_tracing.c",
+            note = "nesting count")
+    public void stopAllocationTracing() {
+        synchronized (allocationTracingLock) {
+            if (allocationTracingDepth == 0 || --allocationTracingDepth > 0) return;
+
+            activeAllocationTracer = null;
+        }
+    }
+
+    /**
+     * What allocation tracing recorded; it is kept after tracing stops.
+     */
+    @CRuby(value = "get_traceobj_arg", file = "ext/objspace/object_tracing.c")
+    public AllocationTracer getAllocationTracer() {
+        synchronized (allocationTracingLock) {
+            if (allocationTracer == null) allocationTracer = new AllocationTracer();
+            return allocationTracer;
+        }
+    }
+
+    private final Object allocationTracingLock = new Object();
+    private AllocationTracer allocationTracer;
+    private volatile AllocationTracer activeAllocationTracer;
+    private int allocationTracingDepth;
 
     public interface ExitFunction extends ToIntFunction<ThreadContext> {
         default boolean matches(Object o) { return o == this; }

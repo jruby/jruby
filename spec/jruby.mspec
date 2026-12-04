@@ -74,6 +74,7 @@ class MSpecScript
   unless JRuby.objectspace
     get(:core) << '^' + SPEC_DIR + '/core/objectspace/_id2ref'
     get(:core) << '^' + SPEC_DIR + '/core/objectspace/each_object'
+    get(:library) << '^' + SPEC_DIR + '/library/objectspace/trace_object_allocations'
   end
 
   if IKVM
