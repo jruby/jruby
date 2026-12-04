@@ -67,21 +67,38 @@ project 'JRuby Dist' do
           </exec>
         </target>')])
 
-      # execute_goals('run',
-      #               id: 'generate-man-page',
-      #               configuration: [xml('<target>
-      #     <mkdir dir="${jruby.basedir}/core/target/generated-man"/>
-      #     <exec dir="${jruby.basedir}" executable="java" failonerror="true">
-      #       <arg value="-Djruby.home=${jruby.basedir}"/>
-      #       <arg value="-cp"/>
-      #       <arg value="${jruby.basedir}/lib/jruby.jar"/>
-      #       <arg value="org.jruby.main.Main"/>
-      #       <arg value="tool/man/man_page.rb"/>
-      #       <arg value="core/target/generated-man/jruby.1"/>
-      #       <arg value="--date"/>
-      #       <arg value="${maven.build.timestamp}"/>
-      #     </exec>
-      #   </target>')])
+      execute_goals('run',
+                    id: 'generate-man-page',
+                    configuration: [xml('<target>
+          <mkdir dir="${jruby.basedir}/core/target/generated-man"/>
+          <mkdir dir="${project.build.directory}/ronn-gems"/>
+          <exec dir="${jruby.basedir}" executable="java" failonerror="true">
+            <arg value="-Djruby.home=${jruby.basedir}"/>
+            <arg value="-cp"/>
+            <arg value="${jruby.basedir}/lib/jruby.jar"/>
+            <arg value="org.jruby.main.Main"/>
+            <arg value="-S"/>
+            <arg value="gem"/>
+            <arg value="install"/>
+            <arg value="--no-document"/>
+            <arg value="--install-dir"/>
+            <arg value="${project.build.directory}/ronn-gems"/>
+            <arg value="--version"/>
+            <arg value="0.10.1"/>
+            <arg value="ronn-ng"/>
+          </exec>
+          <exec dir="${jruby.basedir}" executable="java" failonerror="true">
+            <env key="GEM_HOME" value="${project.build.directory}/ronn-gems"/>
+            <arg value="-Djruby.home=${jruby.basedir}"/>
+            <arg value="-cp"/>
+            <arg value="${jruby.basedir}/lib/jruby.jar"/>
+            <arg value="org.jruby.main.Main"/>
+            <arg value="tool/man/man_page.rb"/>
+            <arg value="core/target/generated-man/jruby.1"/>
+            <arg value="--date"/>
+            <arg value="${maven.build.timestamp}"/>
+          </exec>
+        </target>')])
     end
 
     execute :fix_executable_bits do |ctx|
