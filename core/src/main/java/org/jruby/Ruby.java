@@ -5695,47 +5695,55 @@ public final class Ruby implements Constantizable {
     private static final ObjectSpacer DISABLED_OBJECTSPACE = (runtime, useObjectSpace, object) -> {
     };
 
+    // Allocation tracing hooks in here, so it costs nothing unless ObjectSpace was enabled at boot (-X+O)
     private static final ObjectSpacer ENABLED_OBJECTSPACE = (runtime, useObjectSpace, object) -> {
         if (useObjectSpace) runtime.objectSpace.add(object);
+
+        AllocationTracer tracer = runtime.activeAllocationTracer;
+        if (tracer != null) tracer.record(runtime, object);
     };
 
-    // Swapped while allocations are traced. A plain read, as an opaque or volatile one would slow down every
-    // allocation: a thread in a hot compiled loop may keep using the previous ObjectSpacer until it leaves the loop.
-    private ObjectSpacer objectSpacer;
+    private final ObjectSpacer objectSpacer;
 
     public void addToObjectSpace(boolean useObjectSpace, IRubyObject object) {
         objectSpacer.addToObjectSpace(this, useObjectSpace, object);
     }
 
     /**
-     * Start recording where objects are allocated, for objspace's trace_object_allocations. Calls nest.
+     * Whether allocations can be traced: only when ObjectSpace was enabled at boot with -X+O.
      */
-    @CRuby(value = "trace_object_allocations_start", file = "ext/objspace/object_tracing.c")
+    public boolean isAllocationTracingAvailable() {
+        return objectSpacer == ENABLED_OBJECTSPACE;
+    }
+
+    /**
+     * Start recording where objects are allocated, for objspace's trace_object_allocations. Calls nest.
+     * Does nothing unless {@link #isAllocationTracingAvailable()}.
+     */
+    @CRuby(value = "trace_object_allocations_start", file = "ext/objspace/object_tracing.c",
+            note = "nesting count")
     public void startAllocationTracing() {
+        if (!isAllocationTracingAvailable()) return;
+
         synchronized (allocationTracingLock) {
             if (allocationTracingDepth++ > 0) return;
 
-            ObjectSpacer untraced = objectSpacer;
             AllocationTracer tracer = getAllocationTracer();
             tracer.startSession();
-            untracedObjectSpacer = untraced;
-            objectSpacer = (runtime, useObjectSpace, object) -> {
-                untraced.addToObjectSpace(runtime, useObjectSpace, object);
-                tracer.record(runtime, object);
-            };
+            activeAllocationTracer = tracer;
         }
     }
 
     /**
      * Stop one level of allocation tracing; the last call stops recording. Extra calls do nothing.
      */
-    @CRuby(value = "trace_object_allocations_stop", file = "ext/objspace/object_tracing.c")
+    @CRuby(value = "trace_object_allocations_stop", file = "ext/objspace/object_tracing.c",
+            note = "nesting count")
     public void stopAllocationTracing() {
         synchronized (allocationTracingLock) {
             if (allocationTracingDepth == 0 || --allocationTracingDepth > 0) return;
 
-            objectSpacer = untracedObjectSpacer;
-            untracedObjectSpacer = null;
+            activeAllocationTracer = null;
         }
     }
 
@@ -5752,7 +5760,7 @@ public final class Ruby implements Constantizable {
 
     private final Object allocationTracingLock = new Object();
     private AllocationTracer allocationTracer;
-    private ObjectSpacer untracedObjectSpacer;
+    private volatile AllocationTracer activeAllocationTracer;
     private int allocationTracingDepth;
 
     public interface ExitFunction extends ToIntFunction<ThreadContext> {

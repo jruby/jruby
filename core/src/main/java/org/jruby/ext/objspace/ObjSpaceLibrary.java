@@ -11,6 +11,7 @@ import org.jruby.runtime.load.Library;
 
 import static org.jruby.api.Convert.asFixnum;
 import static org.jruby.api.Create.newString;
+import static org.jruby.api.Warn.warn;
 import static org.jruby.runtime.Visibility.PRIVATE;
 
 /**
@@ -40,14 +41,21 @@ public class ObjSpaceLibrary implements Library {
         }
     }
 
-    @CRuby(value = "trace_object_allocations_start", file = "ext/objspace/object_tracing.c")
+    @CRuby(value = "trace_object_allocations_start", file = "ext/objspace/object_tracing.c",
+            note = "Ruby method, warns without -X+O")
     @JRubyMethod(module = true, visibility = PRIVATE)
     public static IRubyObject trace_object_allocations_start(ThreadContext context, IRubyObject self) {
+        if (!context.runtime.isAllocationTracingAvailable()) {
+            warn(context, "ObjectSpace is disabled; trace_object_allocations records nothing, pass -X+O to enable");
+            return context.nil;
+        }
+
         context.runtime.startAllocationTracing();
         return context.nil;
     }
 
-    @CRuby(value = "trace_object_allocations_stop", file = "ext/objspace/object_tracing.c")
+    @CRuby(value = "trace_object_allocations_stop", file = "ext/objspace/object_tracing.c",
+            note = "Ruby method")
     @JRubyMethod(module = true, visibility = PRIVATE)
     public static IRubyObject trace_object_allocations_stop(ThreadContext context, IRubyObject self) {
         context.runtime.stopAllocationTracing();
