@@ -73,10 +73,9 @@ project 'JRuby Dist' do
           <mkdir dir="${jruby.basedir}/core/target/generated-man"/>
           <mkdir dir="${project.build.directory}/ronn-gems"/>
           <exec dir="${jruby.basedir}" executable="java" failonerror="true">
-            <arg value="-Djruby.home=${jruby.basedir}"/>
-            <arg value="-cp"/>
+            <env key="JRUBY_HOME" value="${jruby.basedir}"/>
+            <arg value="-jar"/>
             <arg value="${jruby.basedir}/lib/jruby.jar"/>
-            <arg value="org.jruby.main.Main"/>
             <arg value="-S"/>
             <arg value="gem"/>
             <arg value="install"/>
@@ -88,11 +87,10 @@ project 'JRuby Dist' do
             <arg value="ronn-ng"/>
           </exec>
           <exec dir="${jruby.basedir}" executable="java" failonerror="true">
+            <env key="JRUBY_HOME" value="${jruby.basedir}"/>
             <env key="GEM_HOME" value="${project.build.directory}/ronn-gems"/>
-            <arg value="-Djruby.home=${jruby.basedir}"/>
-            <arg value="-cp"/>
+            <arg value="-jar"/>
             <arg value="${jruby.basedir}/lib/jruby.jar"/>
-            <arg value="org.jruby.main.Main"/>
             <arg value="tool/man/man_page.rb"/>
             <arg value="core/target/generated-man/jruby.1"/>
             <arg value="--date"/>
