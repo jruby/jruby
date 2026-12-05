@@ -1201,12 +1201,8 @@ public class RubyModule extends RubyObject {
     private static void usingRefinement(ThreadContext context, RubyModule cref, RubyModule klass, RubyModule module) {
         RubyModule iclass, c, superclass = klass;
 
-        RefinementStore crefRefinementStore = cref.getRefinementStoreForWrite();
-        if (cref.get(SHARED_MODULE)) {
-            crefRefinementStore.refinements = newRefinementsMap(crefRefinementStore.refinements);
-            cref.set(SHARED_MODULE, false);
-        }
-        if ((c = crefRefinementStore.refinements.get(klass)) != null) {
+        Map<RubyModule, RubyModule> crefRefinements = cref.getRefinementsForWrite();
+        if ((c = crefRefinements.get(klass)) != null) {
             superclass = c;
             while (c != null && c instanceof IncludedModule) {
                 if (c.getOrigin() == module) {
@@ -1234,7 +1230,7 @@ public class RubyModule extends RubyObject {
             module = module.getSuperClass();
         }
 
-        crefRefinementStore.refinements.put(klass, iclass);
+        crefRefinements.put(klass, iclass);
     }
 
     public static Map<RubyModule, RubyModule> newRefinementsMap(Map<RubyModule, RubyModule> refinements) {
@@ -6904,9 +6900,24 @@ public class RubyModule extends RubyObject {
         return refinementStore.refinements;
     }
 
+    // Refinements shared with another scope are copied before they change
+    @CRuby(value = "rb_using_refinement", file = "eval.c", note = "copy shared refinements")
     public Map<RubyModule, RubyModule> getRefinementsForWrite() {
         RefinementStore refinementStore = this.getRefinementStoreForWrite();
+        if (get(SHARED_MODULE)) {
+            refinementStore.refinements = newRefinementsMap(refinementStore.refinements);
+            set(SHARED_MODULE, false);
+        }
         return refinementStore.refinements;
+    }
+
+    // Both overlays see later changes to the map, like the refine block adding a refinement,
+    // until one of them changes it with getRefinementsForWrite
+    @CRuby(value = "vm_cref_new0", file = "vm.c", note = "share the previous cref's refinements")
+    public void shareRefinements(RubyModule overlay) {
+        overlay.set(SHARED_MODULE, true);
+        set(SHARED_MODULE, true);
+        getRefinementStoreForWrite().refinements = overlay.getRefinements();
     }
 
     public void setRefinements(Map<RubyModule, RubyModule> refinements) {

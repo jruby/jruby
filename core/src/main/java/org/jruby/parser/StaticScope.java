@@ -921,8 +921,8 @@ public class StaticScope implements Serializable, Cloneable {
     }
 
     /**
-     * Duplicate the parent scope's refinements overlay to get a moment-in-time snapshot.  Caller must
-     * decide whether this scope is using (or maybe) using refinements.
+     * Share the parent scope's refinements overlay. A later using in either scope copies it first.
+     * Caller must decide whether this scope is using (or maybe) using refinements.
      *
      * @param context
      */
@@ -930,11 +930,7 @@ public class StaticScope implements Serializable, Cloneable {
         for (StaticScope cur = this.getEnclosingScope(); cur != null; cur = cur.getEnclosingScope()) {
             RubyModule overlay = cur.getOverlayModuleForRead();
             if (overlay != null && !overlay.getRefinements().isEmpty()) {
-                // capture current refinements at definition time
-                RubyModule myOverlay = getOverlayModuleForWrite(context);
-
-                // FIXME: MRI does a copy-on-write thing here with the overlay
-                myOverlay.getRefinementsForWrite().putAll(overlay.getRefinements());
+                getOverlayModuleForWrite(context).shareRefinements(overlay);
 
                 // only search until we find an overlay
                 break;
