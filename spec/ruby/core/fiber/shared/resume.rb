@@ -40,6 +40,22 @@ describe :fiber_resume, shared: true do
     -> { fiber.send(@method, *(1..10).to_a) }.should_not.raise
   end
 
+  it "passes a single Array argument to the block without splatting it" do
+    fiber = Fiber.new { |a| a }
+    fiber.send(@method, [1, 2]).should == [1, 2]
+
+    fiber = Fiber.new { |*a| a }
+    fiber.send(@method, [1, 2]).should == [[1, 2]]
+  end
+
+  it "calls the block with Proc#call semantics" do
+    fiber = Fiber.new { |a, b| [a, b] }
+    fiber.send(@method, [1, 2]).should == [1, 2]
+
+    fiber = Fiber.new { |*a| a }
+    fiber.send(@method, 1, 2).should == [1, 2]
+  end
+
   it "raises a FiberError if the Fiber is dead" do
     fiber = Fiber.new { true }
     fiber.send(@method)
