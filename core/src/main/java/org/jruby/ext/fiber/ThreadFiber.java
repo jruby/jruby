@@ -186,12 +186,7 @@ public class ThreadFiber extends RubyObject implements ExecutionContext {
             }
         }
         
-        FiberRequest val;
-        switch (values.length) {
-            case 0: val = NEVER; break;
-            case 1: val = new FiberRequest(values[0], RequestType.DATA); break;
-            default: val = new FiberRequest(RubyArray.newArrayMayCopy(runtime, values), RequestType.DATA);
-        }
+        FiberRequest val = passingRequest(runtime, data, values);
         
         if (data.parent != context.getFiberCurrentThread()) fiberCalledAcrossThreads(runtime);
 
@@ -211,6 +206,15 @@ public class ThreadFiber extends RubyObject implements ExecutionContext {
         }
 
         return processResultData(context, result);
+    }
+
+    // A fiber that has not started gets the arguments themselves, so the block can be called with them
+    private static FiberRequest passingRequest(Ruby runtime, FiberData target, IRubyObject[] values) {
+        if (values.length == 0) return NEVER;
+        if (!target.started) return new FiberRequest(values.clone(), RequestType.DATA);
+        if (values.length == 1) return new FiberRequest(values[0], RequestType.DATA);
+
+        return new FiberRequest(RubyArray.newArrayMayCopy(runtime, values), RequestType.DATA);
     }
 
     // Fiber#raise sends the exception itself, so it gets the backtrace of the fiber it is raised in
@@ -354,12 +358,7 @@ public class ThreadFiber extends RubyObject implements ExecutionContext {
             }
         }
         
-        FiberRequest val;
-        switch (values.length) {
-            case 0: val = NEVER; break;
-            case 1: val = new FiberRequest(values[0], RequestType.DATA); break;
-            default: val = new FiberRequest(RubyArray.newArrayMayCopy(runtime, values), RequestType.DATA);
-        }
+        FiberRequest val = passingRequest(runtime, data, values);
         
         if (data.parent != context.getFiberCurrentThread()) fiberCalledAcrossThreads(runtime);
 
@@ -653,7 +652,8 @@ public class ThreadFiber extends RubyObject implements ExecutionContext {
                                     throw raised(ctxt, init);
                                 }
 
-                                result = new FiberRequest(block.yieldArray(ctxt, (IRubyObject) init.data, null), RequestType.DATA);
+                                // MRI: rb_fiber_start, which calls the block like Proc#call
+                                result = new FiberRequest(block.call(ctxt, (IRubyObject[]) init.data), RequestType.DATA);
                             }
 
                             // Clear ThreadFiber's thread since we're on the way out and need to appear non-alive?
