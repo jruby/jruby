@@ -97,6 +97,7 @@ import org.jruby.util.ByteList;
 import org.jruby.util.MonotonicClock;
 import org.jruby.util.cli.Options;
 import org.jruby.util.io.BlockingIO;
+import org.jruby.ext.socket.UnixDomainNative;
 import org.jruby.util.io.ChannelFD;
 import org.jruby.util.io.OpenFile;
 import org.jruby.util.log.Logger;
@@ -608,7 +609,8 @@ public class RubyThread extends RubyObject implements ExecutionContext {
 
         @JRubyMethod
         public IRubyObject base_label(ThreadContext context) {
-            if (baseLabel == null) baseLabel = newString(context, element.getMethodName());
+            // MRI: label is "Array#each", base_label just "each"
+            if (baseLabel == null) baseLabel = newString(context, RubyStackTraceElement.baseName(element.getMethodName()));
             return baseLabel;
         }
 
@@ -621,11 +623,13 @@ public class RubyThread extends RubyObject implements ExecutionContext {
         public IRubyObject label(ThreadContext context) {
             if (element.getFrameType() == FrameType.BLOCK) {
                 // NOTE: "block in " + ... logic, now, also at RubyStackTraceElement.to_s_mri
-                if (label == null) label = newString(context, "block in " + element.getMethodName());
+                if (label == null) label = newString(context, RubyStackTraceElement.blockPrefix(element.getMethodName()) + element.getMethodName());
                 return label;
             }
 
-            return base_label(context);
+            // the full Ruby 3.4+ label ("Array#each"); base_label strips the owner
+            if (label == null) label = newString(context, element.getMethodName());
+            return label;
         }
 
         @JRubyMethod
@@ -2649,6 +2653,23 @@ public class RubyThread extends RubyObject implements ExecutionContext {
     public int selectReadyOps(Channel channel, OpenFile fptr, int ops, long timeout) {
         // Use selectables but only if they're not associated with a file (which has odd select semantics)
         ChannelFD fd = fptr == null ? null : fptr.fd();
+        // A channel with a real fd gets a zero-timeout poll(2) first: a Selector costs a blocking-mode round trip and
+        // a register/deregister per call (~6 of the 8 us of a small UNIXSocket#sysread), and in request/response
+        // traffic the data is usually there. If not ready, the Selector path below waits as before, so Thread#kill
+        // and IO#close still wake it. Single-op requests only: the probe says ready or not, not which op.
+        int nativeFd;
+        if (fd != null && fd.chNative != null && channel == fd.chSelect
+                && (nativeFd = fd.chNative.getFD()) >= 0 && UnixDomainNative.hasPoll()) {
+            short events = ops == SelectionKey.OP_READ || ops == SelectionKey.OP_ACCEPT ? UnixDomainNative.POLLIN
+                    : ops == SelectionKey.OP_WRITE || ops == SelectionKey.OP_CONNECT ? UnixDomainNative.POLLOUT : 0;
+            if (events != 0) {
+                if (UnixDomainNative.poll(nativeFd, events, 0) > 0) {
+                    pollThreadEvents(); // as after a select(): a pending kill/raise lands before the I/O
+                    return ops;
+                }
+                if (timeout == 0) return 0;
+            }
+        }
         if (channel instanceof SelectableChannel selectable && fd != null) {
             // ensure we have fptr locked, but release it to avoid deadlock
             boolean locked = fptr.lock();
