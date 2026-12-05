@@ -43,6 +43,37 @@ describe :file_identical, shared: true do
     -> { @object.send(@method, 1,1) }.should.raise(TypeError)
   end
 
+  platform_is_not :windows do
+    it "compares an IO by its open file descriptor" do
+      r, w = IO.pipe
+      begin
+        @object.send(@method, r, r).should == true
+        @object.send(@method, r, @file1).should == false
+      ensure
+        r.close
+        w.close
+      end
+    end
+
+    it "accepts an object that has a #to_io method" do
+      r, w = IO.pipe
+      begin
+        io = mock("io")
+        io.should_receive(:to_io).and_return(r)
+        @object.send(@method, io, r).should == true
+      ensure
+        r.close
+        w.close
+      end
+    end
+
+    it "raises an IOError for a closed IO" do
+      io = File.open(@file1)
+      io.close
+      -> { @object.send(@method, io, @file1) }.should.raise(IOError)
+    end
+  end
+
   it "returns true if both named files are identical" do
     @object.send(@method, @file1, @file1).should == true
     @object.send(@method, @link, @link).should == true
