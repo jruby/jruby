@@ -29,6 +29,12 @@ public class Range extends ImmutableLiteral {
         return OperandType.RANGE;
     }
 
+    // Not propagated: the JIT compiles each copy to its own site, which would make a different object.
+    @Override
+    public boolean canCopyPropagate() {
+        return false;
+    }
+
     @Override
     public Object createCacheObject(ThreadContext context) {
         IRubyObject begin = (IRubyObject) this.begin.cachedObject(context);
