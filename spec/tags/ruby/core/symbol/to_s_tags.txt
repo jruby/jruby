@@ -1,1 +1,0 @@
-fails(Ruby 4.1: Symbol#to_s returns a frozen String, Feature #22137, fixed by https://github.com/jruby/jruby/pull/10117):Symbol#to_s returns a frozen string

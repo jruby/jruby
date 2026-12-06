@@ -1,2 +1,1 @@
 fails(OpenBSD, possibly broken native access, https://github.com/jruby/jruby/issues/9438):FileTest.sticky? returns true if the named file has the sticky bit, otherwise false
-
