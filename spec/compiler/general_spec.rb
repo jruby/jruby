@@ -285,6 +285,14 @@ modes.each do |mode|
       end
     end
 
+    it "keeps one object for a literal assigned to a local and used twice" do
+      ["/foo/", "1..2", "1111111111111111111111111111", "1r", "1i"].each do |literal|
+        run("a = #{literal}; [a, a]") {|x, y| expect(x).to equal(y) }
+        # Top-level locals live in a heap scope and method locals can be JVM locals, so check a method body too.
+        run("def m; a = #{literal}; [a, a]; end; m") {|x, y| expect(x).to equal(y) }
+      end
+    end
+
     it "compiles interpolated strings" do
       run('a = "hello#{42}"; a') {|result| expect(result).to eq('hello42') }
       run('i = 1; a = "hello#{i + 42}"; a') {|result| expect(result).to eq("hello43") }
