@@ -286,7 +286,7 @@ modes.each do |mode|
     end
 
     it "keeps one object for a literal assigned to a local and used twice" do
-      ["/foo/", "1..2", "1111111111111111111111111111", "1r", "1i"].each do |literal|
+      ["/foo/", "1..2", "1111111111111111111111111111", "4611686018427387905", "1r", "1i"].each do |literal|
         run("a = #{literal}; [a, a]") {|x, y| expect(x).to equal(y) }
         # Top-level locals live in a heap scope and method locals can be JVM locals, so check a method body too.
         run("def m; a = #{literal}; [a, a]; end; m") {|x, y| expect(x).to equal(y) }
