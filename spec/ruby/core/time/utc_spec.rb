@@ -54,6 +54,15 @@ describe "Time#utc?" do
     Time.at(Time.now, in: '-00:00').utc?.should == true
   end
 
+  it "does treat time with -0000 or -00 offset as UTC" do
+    Time.new(2022, 1, 1, 0, 0, 0, "-0000").utc?.should == true
+    Time.new(2022, 1, 1, 0, 0, 0, "-00").utc?.should == true
+    Time.new(2022, 1, 1, 0, 0, 0, "-00:00:00").utc?.should == true
+    Time.now.localtime("-0000").utc?.should == true
+    Time.at(Time.now, in: '-0000').utc?.should == true
+    Time.new("2022-01-01 00:00:00 -0000").utc?.should == true
+  end
+
   it "does not treat time with +00:00 offset as UTC" do
     Time.new(2022, 1, 1, 0, 0, 0, "+00:00").utc?.should == false
     Time.now.localtime("+00:00").utc?.should == false

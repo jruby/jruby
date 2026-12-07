@@ -1838,15 +1838,16 @@ public class RubyTime extends RubyObject {
         // FIXME: At some point UTC started returning "UTC" for #zone.  This is a form-fit and
         // we need to resolve how we store info about zone and joda time vs how MRI stores the
         // same info.
-        if (dtz != null) {
-            if (!(zone instanceof RubyString &&
-                    (zone.asJavaString().equals("Z") ||
-                            zone.asJavaString().equals("UTC") ||
-                            zone.asJavaString().equals("-00:00")))) {
-                this.setIsTzRelative(true);
-            }
-        }
+        if (dtz != null && !isUTCZoneString(zone, dtz)) this.setIsTzRelative(true);
         return dtz;
+    }
+
+    // "Z", "UTC" and a negative zero offset ("-00", "-0000", "-00:00", ...) mean UTC, "+00:00" does not
+    private static boolean isUTCZoneString(IRubyObject zone, DateTimeZone dtz) {
+        if (!(zone instanceof RubyString)) return false;
+
+        String str = zone.asJavaString();
+        return str.equals("Z") || str.equals("UTC") || (str.startsWith("-") && dtz == DateTimeZone.UTC);
     }
 
     @JRubyMethod(name = "initialize", optional = 8, checkArity = false, visibility = PRIVATE, keywords = true)
