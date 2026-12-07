@@ -1536,17 +1536,25 @@ public class RubyThread extends RubyObject implements ExecutionContext {
     }
 
     @JRubyMethod(meta = true)
+    public static IRubyObject kill(ThreadContext context, IRubyObject recv, IRubyObject rubyThread, Block block) {
+        if (!(rubyThread instanceof RubyThread thread)) throw typeError(context, rubyThread, "Thread");
+        return thread.kill(context);
+    }
+
+    @Deprecated(since = "10.1.4.0")
     public static IRubyObject kill(IRubyObject recv, IRubyObject rubyThread, Block block) {
-        if (!(rubyThread instanceof RubyThread)) throw typeError(recv.getRuntime().getCurrentContext(), rubyThread, "Thread");
-        return ((RubyThread)rubyThread).kill();
+        return kill(recv.getRuntime().getCurrentContext(), recv, rubyThread, block);
     }
 
     @JRubyMethod(meta = true)
-    public static IRubyObject exit(IRubyObject receiver, Block block) {
+    public static IRubyObject exit(ThreadContext context, IRubyObject recv, Block block) {
         // A fiber runs on its own RubyThread. Kill the Ruby Thread that owns it, not just the fiber.
-        RubyThread rubyThread = receiver.getRuntime().getThreadService().getCurrentContext().getFiberCurrentThread();
+        return context.getFiberCurrentThread().kill(context);
+    }
 
-        return rubyThread.kill();
+    @Deprecated(since = "10.1.4.0")
+    public static IRubyObject exit(IRubyObject recv, Block block) {
+        return exit(recv.getRuntime().getCurrentContext(), recv, block);
     }
 
     @JRubyMethod(name = "stop?")
@@ -2321,14 +2329,13 @@ public class RubyThread extends RubyObject implements ExecutionContext {
     }
 
     @JRubyMethod(name = {"kill", "exit", "terminate"})
-    public IRubyObject kill() {
-        Ruby runtime = getRuntime();
+    public IRubyObject kill(ThreadContext context) {
+        Ruby runtime = context.runtime;
 
         if (killed == true || status == Status.DEAD) {
             return this;
         }
 
-        ThreadContext context = runtime.getCurrentContext();
         RubyThread currentThread = context.getThread();
 
         if (this == runtime.getThreadService().getMainThread()) {
@@ -2336,6 +2343,11 @@ public class RubyThread extends RubyObject implements ExecutionContext {
         }
 
         return genericKill(runtime, currentThread);
+    }
+
+    @Deprecated(since = "10.1.4.0")
+    public IRubyObject kill() {
+        return kill(getRuntime().getCurrentContext());
     }
 
     private IRubyObject genericKill(Ruby runtime, RubyThread currentThread) {
