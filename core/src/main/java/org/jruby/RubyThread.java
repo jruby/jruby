@@ -2033,7 +2033,7 @@ public class RubyThread extends RubyObject implements ExecutionContext {
                 semaphore.drainPermits();
 
                 // Raise interrupts that are not masked. Masked ones leave the thread asleep.
-                context.blockingThreadPoll();
+                ThreadContext.blockingThreadPoll(context);
 
                 // Thread#wakeup sets the status to RUN
                 if (thread.getStatus() != Status.SLEEP) return;

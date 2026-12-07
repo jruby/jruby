@@ -1126,7 +1126,7 @@ public class RubyNumeric extends RubyObject {
         if (inf) {
             for (;; i += diff) {
                 block.yield(context, asFixnum(context, i));
-                context.pollThreadEvents();
+                ThreadContext.pollThreadEvents(context);
             }
         } else {
             // We must avoid integer overflows in "i += step".
@@ -1136,7 +1136,7 @@ public class RubyNumeric extends RubyObject {
                 if (end > tov) tov = end;
                 for (; i >= tov; i += diff) {
                     block.yield(context, asFixnum(context, i));
-                    context.pollThreadEvents();
+                    ThreadContext.pollThreadEvents(context);
                 }
                 if (i >= end) block.yield(context, asFixnum(context, i));
             } else {
@@ -1144,7 +1144,7 @@ public class RubyNumeric extends RubyObject {
                 if (end < tov) tov = end;
                 for (; i <= tov; i += diff) {
                     block.yield(context, asFixnum(context, i));
-                    context.pollThreadEvents();
+                    ThreadContext.pollThreadEvents(context);
                 }
                 if (i <= end) {
                     block.yield(context, asFixnum(context, i));
@@ -1159,14 +1159,14 @@ public class RubyNumeric extends RubyObject {
         if (inf) {
             for (;; i = sites(context).op_plus.call(context, i, i, step)) {
                 block.yield(context, i);
-                context.pollThreadEvents();
+                ThreadContext.pollThreadEvents(context);
             }
         } else {
             CallSite cmpSite = desc ? sites(context).op_lt : sites(context).op_gt;
 
             for (; !cmpSite.call(context, i, i, to).isTrue(); i = sites(context).op_plus.call(context, i, i, step)) {
                 block.yield(context, i);
-                context.pollThreadEvents();
+                ThreadContext.pollThreadEvents(context);
             }
         }
     }
@@ -1264,13 +1264,13 @@ public class RubyNumeric extends RubyObject {
                 /* if unit is infinity, i*unit+beg is NaN */
                 if (n > 0) {
                     block.yield(context, asFloat(context, beg));
-                    context.pollThreadEvents();
+                    ThreadContext.pollThreadEvents(context);
                 }
             } else if (unit == 0) {
                 IRubyObject val = asFloat(context, beg);
                 for (;;) {
                     block.yield(context, val);
-                    context.pollThreadEvents();
+                    ThreadContext.pollThreadEvents(context);
                 }
             } else {
                 for (long i=0; i < n; i++) {
@@ -1279,7 +1279,7 @@ public class RubyNumeric extends RubyObject {
                         d = end;
                     }
                     block.yield(context, asFloat(context, d));
-                    context.pollThreadEvents();
+                    ThreadContext.pollThreadEvents(context);
                 }
             }
 

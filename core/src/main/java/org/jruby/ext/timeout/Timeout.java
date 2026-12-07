@@ -209,7 +209,7 @@ public class Timeout {
             catch (ExecutionException ex) {}
             catch (InterruptedException ex) {}
             // poll to propagate exception from child thread
-            context.pollThreadEvents();
+            ThreadContext.pollThreadEvents(context);
         }
     }
 

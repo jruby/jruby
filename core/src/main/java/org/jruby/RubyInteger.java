@@ -255,14 +255,14 @@ public abstract class RubyInteger extends RubyNumeric {
             long i;
             for (i = from; i < to; i++) {
                 block.yield(context, nil);
-                context.pollThreadEvents();
+                ThreadContext.pollThreadEvents(context);
             }
             if (i <= to) block.yield(context, nil);
         } else {
             long i;
             for (i = from; i < to; i++) {
                 block.yield(context, asFixnum(context, i));
-                context.pollThreadEvents();
+                ThreadContext.pollThreadEvents(context);
             }
             if (i <= to) block.yield(context, asFixnum(context, i));
         }

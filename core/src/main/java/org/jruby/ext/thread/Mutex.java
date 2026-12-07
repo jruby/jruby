@@ -328,7 +328,7 @@ public class Mutex extends RubyObject implements DataType {
         } catch (IllegalMonitorStateException imse) {
             throw context.runtime.newThreadError("Attempt to unlock a mutex which is not locked");
         } catch (InterruptedException ex) {
-            context.pollThreadEvents();
+            ThreadContext.pollThreadEvents(context);
         } finally {
             AWAITING_THREADS_UPDATER.decrementAndGet(this);
         }

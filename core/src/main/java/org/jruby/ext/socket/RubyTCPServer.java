@@ -156,7 +156,7 @@ public class RubyTCPServer extends RubyTCPSocket {
 
                 if (!ready) {
                     // we were woken up without being selected...poll for thread events and go back to sleep
-                    context.pollThreadEvents();
+                    ThreadContext.pollThreadEvents(context);
 
                 } else {
                     SocketChannel connected = getServerSocketChannel().accept();
@@ -281,7 +281,7 @@ public class RubyTCPServer extends RubyTCPSocket {
 
                 if (!ready) {
                     // we were woken up without being selected...poll for thread events and go back to sleep
-                    context.pollThreadEvents();
+                    ThreadContext.pollThreadEvents(context);
 
                 } else {
                     SocketChannel connected = getServerSocketChannel().accept();

@@ -125,7 +125,7 @@ public class RubyServerSocket extends RubySocket {
 
             if (!context.getThread().select(this, SelectionKey.OP_ACCEPT)) {
                 // we were woken up without being selected...poll for thread events and go back to sleep
-                context.pollThreadEvents();
+                ThreadContext.pollThreadEvents(context);
             }
         }
     }

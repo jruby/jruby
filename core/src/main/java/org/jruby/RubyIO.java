@@ -5214,7 +5214,7 @@ public class RubyIO extends RubyObject implements IOEncodable, Closeable, Flusha
         }
 
         while (true) {
-            context.blockingThreadPoll();
+            ThreadContext.blockingThreadPoll(context);
 
             if (length > 0 && length < chunkSize) {
                 // last read should limit to remaining length

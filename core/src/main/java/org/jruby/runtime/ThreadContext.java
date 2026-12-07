@@ -802,8 +802,13 @@ public final class ThreadContext {
         getCurrentFrame().setVisibility(visibility);
     }
 
+    @SuppressWarnings("AmbiguousMethodReference")
     public void pollThreadEvents() {
         thread.pollThreadEvents(this);
+    }
+
+    public static void pollThreadEvents(ThreadContext context) {
+        context.thread.pollThreadEvents(context);
     }
 
     @SuppressWarnings("AmbiguousMethodReference")
@@ -816,12 +821,17 @@ public final class ThreadContext {
      *
      * See vm_check_ints_blocking and RUBY_VM_CHECK_INTS_BLOCKING in CRuby.
      */
+    @SuppressWarnings("AmbiguousMethodReference")
     public void blockingThreadPoll() {
         thread.blockingThreadPoll(this);
     }
 
+    public static void blockingThreadPoll(ThreadContext context) {
+        context.thread.blockingThreadPoll(context);
+    }
+
     public static void callThreadPoll(ThreadContext context) {
-        if (context.pendingEvents) context.pollThreadEvents();
+        if (context.pendingEvents) pollThreadEvents(context);
     }
 
     public void trace(RubyEvent event, String name, RubyModule implClass) {

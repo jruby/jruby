@@ -420,7 +420,7 @@ public class InterpreterEngine {
                 break;
             case THREAD_POLL:
                 if (IRRuntimeHelpers.inProfileMode()) Profiler.clockTick();
-                context.callThreadPoll();
+                ThreadContext.callThreadPoll(context);
                 break;
             case CHECK_ARITY:
                 ((CheckArityInstr) instr).checkArity(context, self, currScope, currDynScope, args, block, temp);
