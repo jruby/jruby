@@ -34,6 +34,14 @@ describe "SignalException.new" do
     -> { SignalException.new(Object.new) }.should raise_error(ArgumentError)
   end
 
+  it "converts a signal name with #to_str" do
+    name = mock("name")
+    name.should_receive(:to_str).and_return("INT")
+    exc = SignalException.new(name)
+    exc.signo.should == Signal.list["INT"]
+    exc.signm.should == "SIGINT"
+  end
+
   it "takes a signal symbol without SIG prefix as the first argument" do
     exc = SignalException.new(:INT)
     exc.signo.should == Signal.list["INT"]

@@ -1116,9 +1116,6 @@ public class RubyIO extends RubyObject implements IOEncodable, Closeable, Flusha
 
         // TODO: MRI has a method name in ArgumentError. 
         // e.g. `for_fd': wrong number of arguments (given 3, expected 1..2)
-        if (modeValue != null && !modeValue.isNil() && !(modeValue instanceof RubyInteger) && !(modeValue instanceof RubyString)) {
-            throw argumentError(context, 3, 1, 2);
-        }
         if (!hasKeywords(callInfo)) throw argumentError(context, 3, 1, 2);
 
         return initializeCommon(context, fileno, modeValue, options);

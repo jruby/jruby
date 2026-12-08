@@ -913,7 +913,9 @@ public class RubyRegexp extends RubyObject implements ReOptions, EncodingCapable
 
     private static int objectAsJoniOptions(ThreadContext context, IRubyObject arg) {
         if (arg instanceof RubyFixnum fixnum) return toInt(context, fixnum);
-        if (arg instanceof RubyString str) return RegexpOptions.fromByteList(context, str.getByteList()).toJoniOptions();
+        // MRI: str_to_option converts with rb_check_string_type
+        IRubyObject str = arg.checkStringType();
+        if (!str.isNil()) return RegexpOptions.fromByteList(context, ((RubyString) str).getByteList()).toJoniOptions();
         if (arg instanceof RubyBoolean) return arg.isTrue() ? RE_OPTION_IGNORECASE : 0;
         if (arg.isNil()) return 0;
 

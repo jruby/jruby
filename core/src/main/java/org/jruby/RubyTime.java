@@ -1954,8 +1954,10 @@ public class RubyTime extends RubyObject {
         if (maybeZoneObj) {
             if (zoneTimeLocal(context, zone, this)) return this;
 
-            dtz = getTimeZoneFromUtcOffset(context, zone);
+            // MRI: time_init_vtm uses an object that is not a timezone as a UTC offset (utc_offset_arg)
+            dtz = handleUTCDateTimeZone(context, zone);
             if (dtz != null) {
+                this.zone = null;
                 dt = dt.withZoneRetainFields(dtz);
             } else {
                 if ((zone = findTimezone(context, zone)) == null) throw invalidUTCOffset(context);

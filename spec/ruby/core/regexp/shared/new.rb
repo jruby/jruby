@@ -177,6 +177,14 @@ describe :regexp_new_string, shared: true do
     end
   end
 
+  it "converts the second argument with #to_str to a String of flags" do
+    flags = mock("flags")
+    flags.should_receive(:to_str).and_return('m')
+    r = Regexp.send(@method, 'Hi', flags)
+    (r.options & Regexp::IGNORECASE).should == 0
+    (r.options & Regexp::MULTILINE).should_not == 0
+  end
+
   it "raises an Argument error if the second argument contains unsupported chars" do
     -> { Regexp.send(@method, 'Hi', 'e') }.should raise_error(ArgumentError, "unknown regexp option: e")
     -> { Regexp.send(@method, 'Hi', 'n') }.should raise_error(ArgumentError, "unknown regexp option: n")
