@@ -971,7 +971,7 @@ public class RubyRational extends RubyNumeric {
         if (other instanceof RubyRational) {
             return op_equal(context, (RubyRational) other);
         }
-        return f_equal(context, other, this);
+        return asBoolean(context, f_equal(context, other, this).isTrue());
     }
 
     public final IRubyObject op_equal(ThreadContext context, RubyInteger other) {

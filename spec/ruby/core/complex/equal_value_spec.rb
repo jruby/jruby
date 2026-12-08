@@ -62,6 +62,16 @@ describe "Complex#==" do
 
       (value == obj).should_not be_false
     end
+
+    it "returns the result of other#== as a boolean" do
+      value = Complex(3, 0)
+
+      obj = mock("Object")
+      obj.should_receive(:==).with(value).exactly(2).times.and_return(:expected, nil)
+
+      (value == obj).should == true
+      (value == obj).should == false
+    end
   end
 
   describe "with a Numeric which responds to #real? with true" do

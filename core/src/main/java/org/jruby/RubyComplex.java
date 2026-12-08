@@ -921,7 +921,7 @@ public class RubyComplex extends RubyNumeric {
             return asBoolean(context, f_equal(context, real, num).isTrue() && f_zero_p(context, image));
         }
         
-        return f_equal(context, other, this);
+        return asBoolean(context, f_equal(context, other, this).isTrue());
     }
 
     /** nucomp_coerce 
