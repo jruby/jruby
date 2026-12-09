@@ -55,7 +55,7 @@ DO NOT MODIFY - GENERATED CODE
       <dependency>
         <groupId>rubygems</groupId>
         <artifactId>date</artifactId>
-        <version>3.5.1</version>
+        <version>3.6.0</version>
         <type>gem</type>
         <scope>provided</scope>
         <exclusions>
@@ -939,7 +939,7 @@ DO NOT MODIFY - GENERATED CODE
       <dependency>
         <groupId>rubygems</groupId>
         <artifactId>power_assert</artifactId>
-        <version>3.0.1</version>
+        <version>3.1.0</version>
         <type>gem</type>
         <scope>provided</scope>
         <exclusions>
@@ -1095,7 +1095,7 @@ DO NOT MODIFY - GENERATED CODE
       <dependency>
         <groupId>rubygems</groupId>
         <artifactId>test-unit</artifactId>
-        <version>3.7.8</version>
+        <version>3.7.9</version>
         <type>gem</type>
         <scope>provided</scope>
         <exclusions>
@@ -1143,7 +1143,7 @@ DO NOT MODIFY - GENERATED CODE
     <dependency>
       <groupId>rubygems</groupId>
       <artifactId>date</artifactId>
-      <version>3.5.1</version>
+      <version>3.6.0</version>
       <type>gem</type>
       <scope>provided</scope>
       <exclusions>
@@ -2027,7 +2027,7 @@ DO NOT MODIFY - GENERATED CODE
     <dependency>
       <groupId>rubygems</groupId>
       <artifactId>power_assert</artifactId>
-      <version>3.0.1</version>
+      <version>3.1.0</version>
       <type>gem</type>
       <scope>provided</scope>
       <exclusions>
@@ -2183,7 +2183,7 @@ DO NOT MODIFY - GENERATED CODE
     <dependency>
       <groupId>rubygems</groupId>
       <artifactId>test-unit</artifactId>
-      <version>3.7.8</version>
+      <version>3.7.9</version>
       <type>gem</type>
       <scope>provided</scope>
       <exclusions>
@@ -2222,7 +2222,7 @@ DO NOT MODIFY - GENERATED CODE
           <include>specifications/default/*</include>
           <include>specifications/rubygems-update-4.0.23*</include>
           <include>specifications/bundler-4.0.23*</include>
-          <include>specifications/date-3.5.1*</include>
+          <include>specifications/date-3.6.0*</include>
           <include>specifications/delegate-0.7.0*</include>
           <include>specifications/did_you_mean-2.0.0*</include>
           <include>specifications/digest-3.3.0*</include>
@@ -2290,7 +2290,7 @@ DO NOT MODIFY - GENERATED CODE
           <include>specifications/nkf-0.3.0*</include>
           <include>specifications/observer-0.1.2*</include>
           <include>specifications/ostruct-0.6.3*</include>
-          <include>specifications/power_assert-3.0.1*</include>
+          <include>specifications/power_assert-3.1.0*</include>
           <include>specifications/prime-0.1.4*</include>
           <include>specifications/pstore-0.3.0*</include>
           <include>specifications/racc-1.8.1*</include>
@@ -2302,10 +2302,10 @@ DO NOT MODIFY - GENERATED CODE
           <include>specifications/rinda-0.2.0*</include>
           <include>specifications/rss-0.3.3*</include>
           <include>specifications/syslog-0.4.0*</include>
-          <include>specifications/test-unit-3.7.8*</include>
+          <include>specifications/test-unit-3.7.9*</include>
           <include>gems/rubygems-update-4.0.23*/**/*</include>
           <include>gems/bundler-4.0.23*/**/*</include>
-          <include>gems/date-3.5.1*/**/*</include>
+          <include>gems/date-3.6.0*/**/*</include>
           <include>gems/delegate-0.7.0*/**/*</include>
           <include>gems/did_you_mean-2.0.0*/**/*</include>
           <include>gems/digest-3.3.0*/**/*</include>
@@ -2373,7 +2373,7 @@ DO NOT MODIFY - GENERATED CODE
           <include>gems/nkf-0.3.0*/**/*</include>
           <include>gems/observer-0.1.2*/**/*</include>
           <include>gems/ostruct-0.6.3*/**/*</include>
-          <include>gems/power_assert-3.0.1*/**/*</include>
+          <include>gems/power_assert-3.1.0*/**/*</include>
           <include>gems/prime-0.1.4*/**/*</include>
           <include>gems/pstore-0.3.0*/**/*</include>
           <include>gems/racc-1.8.1*/**/*</include>
@@ -2385,10 +2385,10 @@ DO NOT MODIFY - GENERATED CODE
           <include>gems/rinda-0.2.0*/**/*</include>
           <include>gems/rss-0.3.3*/**/*</include>
           <include>gems/syslog-0.4.0*/**/*</include>
-          <include>gems/test-unit-3.7.8*/**/*</include>
+          <include>gems/test-unit-3.7.9*/**/*</include>
           <include>cache/rubygems-update-4.0.23*</include>
           <include>cache/bundler-4.0.23*</include>
-          <include>cache/date-3.5.1*</include>
+          <include>cache/date-3.6.0*</include>
           <include>cache/delegate-0.7.0*</include>
           <include>cache/did_you_mean-2.0.0*</include>
           <include>cache/digest-3.3.0*</include>
@@ -2456,7 +2456,7 @@ DO NOT MODIFY - GENERATED CODE
           <include>cache/nkf-0.3.0*</include>
           <include>cache/observer-0.1.2*</include>
           <include>cache/ostruct-0.6.3*</include>
-          <include>cache/power_assert-3.0.1*</include>
+          <include>cache/power_assert-3.1.0*</include>
           <include>cache/prime-0.1.4*</include>
           <include>cache/pstore-0.3.0*</include>
           <include>cache/racc-1.8.1*</include>
@@ -2468,10 +2468,10 @@ DO NOT MODIFY - GENERATED CODE
           <include>cache/rinda-0.2.0*</include>
           <include>cache/rss-0.3.3*</include>
           <include>cache/syslog-0.4.0*</include>
-          <include>cache/test-unit-3.7.8*</include>
+          <include>cache/test-unit-3.7.9*</include>
           <include>extensions/universal-java/4.1.0/rubygems-update-4.0.23/*</include>
           <include>extensions/universal-java/4.1.0/bundler-4.0.23/*</include>
-          <include>extensions/universal-java/4.1.0/date-3.5.1/*</include>
+          <include>extensions/universal-java/4.1.0/date-3.6.0/*</include>
           <include>extensions/universal-java/4.1.0/delegate-0.7.0/*</include>
           <include>extensions/universal-java/4.1.0/did_you_mean-2.0.0/*</include>
           <include>extensions/universal-java/4.1.0/digest-3.3.0/*</include>
@@ -2539,7 +2539,7 @@ DO NOT MODIFY - GENERATED CODE
           <include>extensions/universal-java/4.1.0/nkf-0.3.0/*</include>
           <include>extensions/universal-java/4.1.0/observer-0.1.2/*</include>
           <include>extensions/universal-java/4.1.0/ostruct-0.6.3/*</include>
-          <include>extensions/universal-java/4.1.0/power_assert-3.0.1/*</include>
+          <include>extensions/universal-java/4.1.0/power_assert-3.1.0/*</include>
           <include>extensions/universal-java/4.1.0/prime-0.1.4/*</include>
           <include>extensions/universal-java/4.1.0/pstore-0.3.0/*</include>
           <include>extensions/universal-java/4.1.0/racc-1.8.1/*</include>
@@ -2551,7 +2551,7 @@ DO NOT MODIFY - GENERATED CODE
           <include>extensions/universal-java/4.1.0/rinda-0.2.0/*</include>
           <include>extensions/universal-java/4.1.0/rss-0.3.3/*</include>
           <include>extensions/universal-java/4.1.0/syslog-0.4.0/*</include>
-          <include>extensions/universal-java/4.1.0/test-unit-3.7.8/*</include>
+          <include>extensions/universal-java/4.1.0/test-unit-3.7.9/*</include>
         </includes>
       </resource>
       <resource>
