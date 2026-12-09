@@ -15,6 +15,13 @@ describe :float_equal, shared: true do
     2.0.send(@method, x).should == true
   end
 
+  it "returns the result of 'other == self' as a boolean" do
+    x = mock('other')
+    x.should_receive(:==).exactly(2).times.and_return("woot", nil)
+    1.0.send(@method, x).should == true
+    1.0.send(@method, x).should == false
+  end
+
   it "returns false if one side is NaN" do
     [1.0, 42, bignum_value].each { |n|
       (nan_value.send(@method, n)).should == false

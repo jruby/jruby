@@ -1443,7 +1443,7 @@ public class RubyNumeric extends RubyObject {
         // nil is not equal to any number
         if (this.isNil()) return context.fals;
 
-        return numFuncall(context, other, sites(context).op_equals, this);
+        return asBoolean(context, numFuncall(context, other, sites(context).op_equals, this).isTrue());
     }
 
     /** numeric_numerator

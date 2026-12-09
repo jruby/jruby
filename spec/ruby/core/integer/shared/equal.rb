@@ -22,6 +22,13 @@ describe :integer_equal, shared: true do
       obj.should_receive(:==).any_number_of_times.and_return(true)
       2.send(@method, obj).should == true
     end
+
+    it "returns the result of 'other == self' as a boolean" do
+      obj = mock('not integer')
+      obj.should_receive(:==).exactly(2).times.and_return("woot", nil)
+      1.send(@method, obj).should == true
+      1.send(@method, obj).should == false
+    end
   end
 
   context "bignum" do
