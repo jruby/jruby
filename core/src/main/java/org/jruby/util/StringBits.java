@@ -16,6 +16,7 @@ import org.jruby.RubyString;
 import org.jruby.anno.CRuby;
 import org.jruby.api.Create;
 import org.jruby.ast.util.ArgsUtil;
+import org.jruby.exceptions.RaiseException;
 import org.jruby.runtime.ThreadContext;
 import org.jruby.runtime.builtin.IRubyObject;
 
@@ -124,26 +125,56 @@ public final class StringBits {
      */
     @CRuby(value = "str_bit_offset_from_index", file = "string.c")
     public static long bitOffset(ThreadContext context, IRubyObject index) {
-        RubyInteger integer = toInteger(context, index);
-        if (integer.isNegativeNumber(context)) {
-            throw indexError(context, "bit index out of range");
+        return bitOffset(context, toInteger(context, index), null);
+    }
+
+    /**
+     * Checks a bit position that was already converted with {@code to_int}.
+     *
+     * @param range the Range that holds the position as an endpoint, or null for a plain offset. The
+     *              messages name what the caller gave.
+     */
+    @CRuby(value = "str_bit_offset_convert", file = "string.c")
+    private static long bitOffset(ThreadContext context, RubyInteger integer, RubyRange range) {
+        String what = range == null ? "offset" : "range";
+        if (integer instanceof RubyFixnum fixnum) {
+            long value = fixnum.getValue();
+            if (value >= 0) return value;
+            if (range != null) throw rangeOutOfString(context, range);
+            throw indexError(context, "bit offset " + value + " out of string");
         }
 
-        return toUnsignedSaturated(context, integer, "bit index out of representable range");
+        // As Integer#chr does, do not show a Bignum outside the uint64_t range in the message.
+        BigInteger value = ((RubyBignum) integer).getValue();
+        if (value.signum() < 0) throw indexError(context, "bit " + what + " out of string");
+
+        return toUnsignedSaturated(context, value, "bit " + what + " out of representable range");
     }
 
     /**
      * Converts a bit length with {@code to_int}. Unlike a position, a negative length raises
      * ArgumentError.
      */
-    @CRuby(value = "str_bit_length_from_index", file = "string.c")
+    @CRuby(value = "str_bit_length_from_index", file = "string.c", note = "with to_int")
     public static long bitLength(ThreadContext context, IRubyObject index) {
-        RubyInteger integer = toInteger(context, index);
-        if (integer.isNegativeNumber(context)) {
-            throw argumentError(context, "negative bit length");
+        return bitLength(context, toInteger(context, index));
+    }
+
+    /**
+     * Checks a bit length that was already converted with {@code to_int}.
+     */
+    @CRuby(value = "str_bit_length_from_index", file = "string.c", note = "after to_int")
+    private static long bitLength(ThreadContext context, RubyInteger integer) {
+        if (integer instanceof RubyFixnum fixnum) {
+            long value = fixnum.getValue();
+            if (value < 0) throw argumentError(context, "negative bit length " + value);
+            return value;
         }
 
-        return toUnsignedSaturated(context, integer, "bit length out of representable range");
+        BigInteger value = ((RubyBignum) integer).getValue();
+        if (value.signum() < 0) throw argumentError(context, "negative bit length");
+
+        return toUnsignedSaturated(context, value, "bit length out of representable range");
     }
 
     @CRuby(value = "rb_to_int", file = "object.c")
@@ -152,10 +183,7 @@ public final class StringBits {
                 TypeConverter.sites(context).to_int_checked);
     }
 
-    private static long toUnsignedSaturated(ThreadContext context, RubyInteger integer, String tooLarge) {
-        if (integer instanceof RubyFixnum fixnum) return fixnum.getValue();
-
-        BigInteger value = ((RubyBignum) integer).getValue();
+    private static long toUnsignedSaturated(ThreadContext context, BigInteger value, String tooLarge) {
         if (value.compareTo(UINT64_MAX) > 0) throw argumentError(context, tooLarge);
 
         return value.bitLength() < Long.SIZE ? value.longValue() : BEYOND_ANY_STRING;
@@ -170,15 +198,41 @@ public final class StringBits {
         IRubyObject beginValue = range.begin(context);
         IRubyObject endValue = range.end(context);
 
-        long begin = beginValue.isNil() ? 0 : bitOffset(context, beginValue);
+        long begin = beginValue.isNil() ? 0 : bitOffset(context, toInteger(context, beginValue), range);
         if (endValue.isNil()) return new BitRange(begin, 0, true);
 
-        long end = bitOffset(context, endValue);
+        long end = bitOffset(context, toInteger(context, endValue), range);
         boolean exclusive = range.exclude_end_p(context).isTrue();
         // An inclusive end of BEYOND_ANY_STRING is past every string, so it needs no + 1.
         long endExclusive = exclusive || end == BEYOND_ANY_STRING ? end : end + 1;
 
         return new BitRange(begin, endExclusive, false);
+    }
+
+    /**
+     * The IndexError for a Range outside the string. The message shows the Range only when each
+     * endpoint is nil or an Integer in the uint64_t range, because an endpoint may be any object that
+     * responds to {@code to_int}.
+     */
+    @CRuby(value = "str_bit_range_out_of_string", file = "string.c")
+    private static RaiseException rangeOutOfString(ThreadContext context, RubyRange range) {
+        if (!endpointShown(range.begin(context)) || !endpointShown(range.end(context))) {
+            return indexError(context, "bit range out of string");
+        }
+        return indexError(context, "bit range " + range.inspect(context) + " out of string");
+    }
+
+    private static String digits(ThreadContext context, RubyInteger integer) {
+        return integer.asBigInteger(context).toString();
+    }
+
+    @CRuby(value = "str_bit_range_endpoint_shown_p", file = "string.c")
+    private static boolean endpointShown(IRubyObject endpoint) {
+        if (endpoint.isNil() || endpoint instanceof RubyFixnum) return true;
+        if (!(endpoint instanceof RubyBignum bignum)) return false;
+
+        BigInteger value = bignum.getValue();
+        return value.signum() >= 0 && value.compareTo(UINT64_MAX) <= 0;
     }
 
     private static long totalBits(ByteList bytes) {
@@ -318,7 +372,7 @@ public final class StringBits {
      * @param length the length argument, or null when it was not given
      * @param opts the keyword arguments, or null when none were given
      */
-    @CRuby(value = "str_mutate_bit", file = "string.c", note = "argument handling and region start check")
+    @CRuby(value = "str_mutate_bit", file = "string.c", note = "argument handling and region checks")
     public static RubyString mutate(ThreadContext context, RubyString str, IRubyObject target,
                                     IRubyObject length, IRubyObject opts, Mutation mutation) {
         boolean lsbFirst = lsbFirst(context, opts);
@@ -332,30 +386,40 @@ public final class StringBits {
             str.modifyCheck();
             long totalBits = totalBits(str.getByteList());
             long begin = bitRange.begin();
-            if (begin > totalBits) throw indexError(context, "bit range out of range");
+            long bitLength = bitRange.length(totalBits);
+            if (begin > totalBits || bitLength > totalBits - begin) throw rangeOutOfString(context, range);
 
-            return mutateRegion(context, str, begin, bitRange.length(totalBits), lsbFirst, mutation);
+            return mutateRegion(str, begin, bitLength, lsbFirst, mutation);
         }
 
         if (length == null) return mutateSingleBit(context, str, target, lsbFirst, mutation);
 
-        long begin = bitOffset(context, target);
-        long bitLength = bitLength(context, length);
+        // The converted Integers are kept for the messages: an offset of 2**63 or more is saturated.
+        RubyInteger beginValue = toInteger(context, target);
+        long begin = bitOffset(context, beginValue, null);
+        RubyInteger lengthValue = toInteger(context, length);
+        long bitLength = bitLength(context, lengthValue);
         str.modifyCheck();
-        if (begin > totalBits(str.getByteList())) {
-            throw indexError(context, "bit range out of range");
+        long totalBits = totalBits(str.getByteList());
+        if (begin > totalBits) {
+            throw indexError(context, "bit offset " + digits(context, beginValue) + " out of string");
+        }
+        if (bitLength > totalBits - begin) {
+            throw indexError(context, "bit offset " + digits(context, beginValue) + " with length " +
+                    digits(context, lengthValue) + " out of string");
         }
 
-        return mutateRegion(context, str, begin, bitLength, lsbFirst, mutation);
+        return mutateRegion(str, begin, bitLength, lsbFirst, mutation);
     }
 
     @CRuby(value = "str_mutate_single_bit", file = "string.c")
     private static RubyString mutateSingleBit(ThreadContext context, RubyString str, IRubyObject index,
                                               boolean lsbFirst, Mutation mutation) {
-        long offset = bitOffset(context, index);
+        RubyInteger offsetValue = toInteger(context, index);
+        long offset = bitOffset(context, offsetValue, null);
         str.modifyCheck();
         if (outOfRange(str.getByteList(), offset)) {
-            throw indexError(context, "bit index out of range");
+            throw indexError(context, "bit offset " + digits(context, offsetValue) + " out of string");
         }
 
         str.modifyAndClearCodeRange();
@@ -367,15 +431,12 @@ public final class StringBits {
     }
 
     /**
-     * Changes {@code length} bits from {@code begin}, which must already be at most the string size in
-     * bits. The whole region must lie inside the string; writes do not clip it.
+     * Changes {@code length} bits from {@code begin}. The caller has checked that the whole region lies
+     * inside the string: writes do not clip it.
      */
-    @CRuby(value = "str_mutate_bit", file = "string.c", note = "region length check and write")
-    private static RubyString mutateRegion(ThreadContext context, RubyString str, long begin, long length,
-                                           boolean lsbFirst, Mutation mutation) {
-        if (length > totalBits(str.getByteList()) - begin) {
-            throw indexError(context, "bit range out of range");
-        }
+    @CRuby(value = "str_mutate_bit", file = "string.c", note = "write")
+    private static RubyString mutateRegion(RubyString str, long begin, long length, boolean lsbFirst,
+                                           Mutation mutation) {
         if (length == 0) return str;
 
         str.modifyAndClearCodeRange();
