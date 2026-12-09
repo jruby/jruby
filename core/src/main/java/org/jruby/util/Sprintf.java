@@ -99,7 +99,7 @@ public class Sprintf {
         private final Locale locale;
         private final IRubyObject rubyObject;
         private final RubyArray rubyArray;
-        private final RubyHash rubyHash;
+        private RubyHash rubyHash;
         private final int length;
         private int positionIndex; // last index (+1) accessed by next()
         private int nextIndex;
@@ -159,13 +159,15 @@ public class Sprintf {
         }
 
         private IRubyObject getHashValue(ByteList name, char startDelim, char endDelim) {
-            // FIXME: get_hash does hash conversion of argv and arity check...this is a bit complicated with
-            // our version.  Implement it.
+            checkNameArg(name, startDelim, endDelim);
+
+            // MRI: get_hash, which converts the only argument with rb_check_hash_type
             if (rubyHash == null) {
-                raiseArgumentError("one hash required");
+                IRubyObject hash = length == 1 ? TypeConverter.checkHashType(runtime, getNthArg(1)) : runtime.getNil();
+                if (hash.isNil()) raiseArgumentError("one hash required");
+                rubyHash = (RubyHash) hash;
             }
 
-            checkNameArg(name, startDelim, endDelim);
             RubySymbol nameSym = runtime.newSymbol(name);
             IRubyObject object = rubyHash.fastARef(nameSym);
 

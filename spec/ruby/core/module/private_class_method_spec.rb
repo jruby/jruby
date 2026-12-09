@@ -88,4 +88,18 @@ describe "Module#private_class_method" do
       -> { c.foo }.should raise_error(NoMethodError)
     end
   end
+
+  context "when single argument is passed and responds to #to_ary" do
+    it "sets the visibility of the methods it converts to to private" do
+      names = mock("method names")
+      names.should_receive(:to_ary).and_return([:foo])
+      c = Class.new do
+        def self.foo() "foo" end
+        def self.bar() "bar" end
+        private_class_method names
+      end
+      -> { c.foo }.should raise_error(NoMethodError)
+      c.bar.should == "bar"
+    end
+  end
 end

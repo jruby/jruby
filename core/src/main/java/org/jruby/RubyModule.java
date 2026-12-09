@@ -132,6 +132,7 @@ import org.jruby.util.ByteList;
 import org.jruby.util.ClassProvider;
 import org.jruby.util.IdUtil;
 import org.jruby.util.StringSupport;
+import org.jruby.util.TypeConverter;
 import org.jruby.util.cli.Options;
 import org.jruby.util.io.RubyInputStream;
 import org.jruby.util.io.RubyOutputStream;
@@ -2779,9 +2780,9 @@ public class RubyModule extends RubyObject {
      *
      */
     public void setMethodVisibility(ThreadContext context, IRubyObject[] methods, Visibility visibility) {
-        if (methods.length == 1 && methods[0] instanceof RubyArray) {
-            setMethodVisibility(context, ((RubyArray<?>) methods[0]).toJavaArray(context), visibility);
-            return;
+        // MRI converts a single argument with rb_check_array_type and uses its elements as the names
+        if (methods.length == 1 && TypeConverter.checkArrayType(context, methods[0]) instanceof RubyArray<?> names) {
+            methods = names.toJavaArray(context);
         }
 
         for (IRubyObject method : methods) {

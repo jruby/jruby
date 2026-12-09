@@ -913,6 +913,12 @@ describe :kernel_sprintf, shared: true do
           @method.call("%d %<foo>d", 1, foo: "123")
         }.should raise_error(ArgumentError)
       end
+
+      it "converts the argument with #to_hash" do
+        obj = mock("hash")
+        obj.should_receive(:to_hash).and_return({ foo: 123 })
+        @method.call("%<foo>d", obj).should == "123"
+      end
     end
 
     describe "%{name} style" do
@@ -938,6 +944,12 @@ describe :kernel_sprintf, shared: true do
         -> {
           @method.call("%{foo}", {})
         }.should raise_error(KeyError)
+      end
+
+      it "converts the argument with #to_hash" do
+        obj = mock("hash")
+        obj.should_receive(:to_hash).and_return({ foo: "bar" })
+        @method.call("%{foo}", obj).should == "bar"
       end
 
       it "converts value to String with to_s" do
