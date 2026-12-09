@@ -11,6 +11,7 @@ import org.jruby.RubyModule;
 import org.jruby.RubySymbol;
 import org.jruby.ast.DefNode;
 import org.jruby.ast.IterNode;
+import org.jruby.ast.NoBlockArgNode;
 import org.jruby.ext.coverage.CoverageData;
 import org.jruby.ir.builder.LazyMethodDefinitionAST;
 import org.jruby.ir.instructions.*;
@@ -203,11 +204,16 @@ public class IRClosure extends IRScope {
         return !accessesParentsLocalVariables();
     }
 
+    private static boolean hasNoBlockArg(DefNode def) {
+        return def != null && def.getArgsNode().getBlock() instanceof NoBlockArgNode;
+    }
+
     public IRMethod convertToMethod(ByteList name) {
         // We want variable scoping to be the same as a method and not see outside itself.
         if (source == null ||
             accessesParentsLocalVariables() ||  // Built methods cannot search down past method scope
             receivesClosureArg() ||             // we pass in captured block at define_method as block so explicits ones not supported
+            hasNoBlockArg(source) ||            // &nil must check the caller's block, not the captured one
             usesZSuper() ||                     // methods defined from closures cannot use zsuper
             !isNestedClosuresSafeForMethodConversion()) {
             source = null;

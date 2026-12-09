@@ -1122,6 +1122,18 @@ modes.each do |mode|
       end
     end
 
+    it "rejects a block for a &nil parameter" do
+      run(<<~RUBY) { |result| expect(result).to eq [1, ArgumentError, 2, ArgumentError, 3, ArgumentError] }
+        def noblock_m(a, &nil) = a
+        pr = proc { |a, &nil| a }
+        self.class.send(:define_method, :noblock_dm) { |a, &nil| a }
+        given = begin; noblock_m(1) {}; rescue => e; e.class; end
+        pr_given = begin; pr.call(2) {}; rescue => e; e.class; end
+        dm_given = begin; noblock_dm(3) {}; rescue => e; e.class; end
+        [noblock_m(1), given, pr.call(2), pr_given, noblock_dm(3), dm_given]
+      RUBY
+    end
+
     it "properly spreads incoming array when block args contain multiple variables" do
       # block arg spreading cases
       run("def foo; a = [1]; yield a; end; foo {|a| a}") {|result| expect(result).to eq([1]) }
