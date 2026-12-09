@@ -1,0 +1,7 @@
+exclude :test_io_buffer_pread_pwrite_from_offset_and_length, "IO::Buffer changes from CRuby 4.1 are not implemented yet"
+exclude :test_io_buffer_pread_pwrite, "IO::Buffer changes from CRuby 4.1 are not implemented yet"
+exclude :test_io_buffer_read_write_offset_and_length, "IO::Buffer changes from CRuby 4.1 are not implemented yet"
+exclude :test_io_buffer_read_write, "IO::Buffer changes from CRuby 4.1 are not implemented yet"
+exclude :test_native_fallback_revalidates_view_after_scheduler_probe, "IO::Buffer changes from CRuby 4.1 are not implemented yet"
+exclude :test_native_read_fallback_revalidates_range_after_scheduler_probe, "IO::Buffer changes from CRuby 4.1 are not implemented yet"
+exclude :test_native_write_fallback_revalidates_range_after_scheduler_probe, "IO::Buffer changes from CRuby 4.1 are not implemented yet"
