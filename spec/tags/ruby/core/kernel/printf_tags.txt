@@ -38,7 +38,6 @@ fails:Kernel#printf formatting io is specified integer formats x converts to the
 fails:Kernel#printf formatting io is specified integer formats x pads the empty string if precision is 0 and value is 0
 fails:Kernel#printf formatting io is specified integer formats X converts to the empty string if precision is 0 and value is 0
 fails:Kernel#printf formatting io is specified integer formats X pads the empty string if precision is 0 and value is 0
-fails:Kernel#printf formatting io is specified other formats c displays no characters if argument is an empty string
 fails:Kernel#printf formatting io is specified other formats c raises TypeError if argument is nil
 fails:Kernel#printf formatting io is specified other formats % raises ArgumentError if not followed by a conversion specifier
 fails:Kernel#printf formatting io is specified flags # applies to formats bBxX does nothing for zero argument when combined with zero precision
@@ -53,7 +52,6 @@ fails:Kernel#printf formatting io is not specified integer formats x converts to
 fails:Kernel#printf formatting io is not specified integer formats x pads the empty string if precision is 0 and value is 0
 fails:Kernel#printf formatting io is not specified integer formats X converts to the empty string if precision is 0 and value is 0
 fails:Kernel#printf formatting io is not specified integer formats X pads the empty string if precision is 0 and value is 0
-fails:Kernel#printf formatting io is not specified other formats c displays no characters if argument is an empty string
 fails:Kernel#printf formatting io is not specified other formats c raises TypeError if argument is nil
 fails:Kernel#printf formatting io is not specified other formats % raises ArgumentError if not followed by a conversion specifier
 fails:Kernel#printf formatting io is not specified flags # applies to formats bBxX does nothing for zero argument when combined with zero precision
