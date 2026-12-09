@@ -837,6 +837,7 @@ public class Dir {
                         int indexOfSlash = slashIndex;
                         do {
                             nextStartIndex = indexOfSlash + 1;
+                            while (nextStartIndex < end && path[nextStartIndex] == '/') nextStartIndex++;
                             indexOfSlash = indexOf(path, nextStartIndex, end, (byte) '/');
                             int nextEndIndex = indexOfSlash == -1 ? end : indexOfSlash;
                             magic = extract_path(path, nextStartIndex, nextEndIndex);

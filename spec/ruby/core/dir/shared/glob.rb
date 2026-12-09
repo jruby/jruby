@@ -341,6 +341,11 @@ describe :dir_glob, shared: true do
     Dir.send(@method, "**/deeply/nested/.dotfile.ext").should == ["deeply/nested/.dotfile.ext"]
   end
 
+  it "treats repeated slashes after '**/' as one slash" do
+    Dir.send(@method, "**//structure/bar").should == ["deeply/nested/directory/structure/bar"]
+    Dir.send(@method, "**//**//structure/bar").should == ["deeply/nested/directory/structure/bar"]
+  end
+
   it "ignores matching through directories that doesn't exist" do
     Dir.send(@method, "deeply/notthere/blah*/whatever").should == []
   end
