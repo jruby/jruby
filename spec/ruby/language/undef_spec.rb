@@ -66,6 +66,24 @@ describe "The undef keyword" do
     obj.respond_to?(:method2).should == false
   end
 
+  it "undefines the method in the class of the enclosing method when used in an instance method" do
+    parent = Class.new do
+      def meth; 1; end
+      def undef_meth
+        undef meth
+      end
+    end
+    child = Class.new(parent)
+
+    obj = child.new
+    obj.singleton_class
+    obj.undef_meth
+
+    parent.should_not have_instance_method(:meth)
+    child.should_not have_instance_method(:meth)
+    obj.singleton_class.should_not have_instance_method(:meth)
+  end
+
   it "raises a NameError when passed a missing name" do
     Class.new do
       -> {
