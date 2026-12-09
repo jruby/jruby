@@ -1596,7 +1596,7 @@ public class OpenFile implements Finalizable {
         if (fptr.fiberScheduler) {
             IRubyObject scheduler = context.getFiberCurrentThread().getSchedulerCurrent();
             if (!scheduler.isNil()) {
-                IRubyObject result = FiberScheduler.ioReadMemory(context, scheduler, fptr.io, buffer, count, 0);
+                IRubyObject result = FiberScheduler.ioReadMemory(context, scheduler, fptr.io, buffer, count);
 
                 if (result != null) {
                     return fptr.schedulerResult(context, result);
@@ -1659,7 +1659,7 @@ public class OpenFile implements Finalizable {
         if (fptr.fiberScheduler) {
             IRubyObject scheduler = context.getFiberCurrentThread().getSchedulerCurrent();
             if (!scheduler.isNil()) {
-                IRubyObject result = FiberScheduler.ioPReadMemory(context, scheduler, fptr.io, buffer, from, length, 0);
+                IRubyObject result = FiberScheduler.ioPReadMemory(context, scheduler, fptr.io, buffer, from, length);
 
                 if (result != null) {
                     return fptr.schedulerResult(context, result);
@@ -1680,7 +1680,7 @@ public class OpenFile implements Finalizable {
         if (fptr.fiberScheduler) {
             IRubyObject scheduler = context.getFiberCurrentThread().getSchedulerCurrent();
             if (!scheduler.isNil()) {
-                IRubyObject result = FiberScheduler.ioPWriteMemory(context, scheduler, fptr.io, buffer, from, length, 0);
+                IRubyObject result = FiberScheduler.ioPWriteMemory(context, scheduler, fptr.io, buffer, from, length);
 
                 if (result != null) {
                     return fptr.schedulerResult(context, result);
@@ -2658,7 +2658,7 @@ public class OpenFile implements Finalizable {
         if (fptr.fiberScheduler) {
             IRubyObject scheduler = context.getFiberCurrentThread().getSchedulerCurrent();
             if (!scheduler.isNil()) {
-                IRubyObject result = FiberScheduler.ioWriteMemory(context, scheduler, fptr.io, bufBytes, count, 0);
+                IRubyObject result = FiberScheduler.ioWriteMemory(context, scheduler, fptr.io, bufBytes, count);
 
                 if (result != null) {
                     return fptr.schedulerResult(context, result);
@@ -2680,7 +2680,7 @@ public class OpenFile implements Finalizable {
             ThreadContext context = runtime.getCurrentContext();
             IRubyObject scheduler = context.getFiberCurrentThread().getSchedulerCurrent();
             if (!scheduler.isNil()) {
-                IRubyObject result = FiberScheduler.ioWriteMemory(context, scheduler, io, ByteBuffer.wrap(bufBytes, buf, count), count, 0);
+                IRubyObject result = FiberScheduler.ioWriteMemory(context, scheduler, io, ByteBuffer.wrap(bufBytes, buf, count), count);
 
                 if (result != null) return schedulerResult(context, result);
             }
