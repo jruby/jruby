@@ -4582,15 +4582,24 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
     @CRuby(value = "rb_str_bit_get", file = "string.c", note = "one argument")
     @JRubyMethod(name = "bit_get", keywords = true)
     public IRubyObject bit_get(ThreadContext context, IRubyObject offset) {
-        if (takeKeywords(context)) throw argumentError(context, 0, 1);
+        if (takeKeywords(context)) throw argumentError(context, 0, 1, 2);
+        if (offset instanceof RubyRange) return StringBits.bitGetRegion(context, this, offset, null, null);
         return bitGetResult(context, StringBits.bitGet(context, this, offset, null));
     }
 
     @CRuby(value = "rb_str_bit_get", file = "string.c", note = "two arguments")
     @JRubyMethod(name = "bit_get", keywords = true)
-    public IRubyObject bit_get(ThreadContext context, IRubyObject offset, IRubyObject opts) {
-        if (!takeKeywords(context)) throw argumentError(context, 2, 1);
-        return bitGetResult(context, StringBits.bitGet(context, this, offset, opts));
+    public IRubyObject bit_get(ThreadContext context, IRubyObject offset, IRubyObject arg) {
+        if (!takeKeywords(context)) return StringBits.bitGetRegion(context, this, offset, arg, null);
+        if (offset instanceof RubyRange) return StringBits.bitGetRegion(context, this, offset, null, arg);
+        return bitGetResult(context, StringBits.bitGet(context, this, offset, arg));
+    }
+
+    @CRuby(value = "rb_str_bit_get", file = "string.c", note = "three arguments")
+    @JRubyMethod(name = "bit_get", keywords = true)
+    public IRubyObject bit_get(ThreadContext context, IRubyObject offset, IRubyObject length, IRubyObject opts) {
+        if (!takeKeywords(context)) throw argumentError(context, 3, 1, 2);
+        return StringBits.bitGetRegion(context, this, offset, length, opts);
     }
 
     private static IRubyObject bitGetResult(ThreadContext context, int bit) {
