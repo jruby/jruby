@@ -101,7 +101,7 @@ bundled_gems = [
   ['benchmark', '0.5.0'],
   # Extension still lives in JRuby. See https://github.com/ruby/bigdecimal/issues/268
   ['bigdecimal', '4.1.3'],
-  ['csv', '3.3.6'],
+  ['csv', '3.3.7'],
   # Newer versions require deep control over CRuby internals, needs work to support JRuby.
   # ['debug', '1.11.1'],
   ['debug', '0.2.1'],
@@ -112,9 +112,7 @@ bundled_gems = [
   ['matrix', '0.4.3'],
   ['minitest', '5.27.0'],
   ['mutex_m', '0.3.0'],
-  ['net-ftp', '0.3.9'],
   ['net-imap', '0.6.8'],
-  ['net-pop', '0.1.2'],
   ['net-smtp', '0.5.2'],
   ['nkf', '0.3.0'],
   ['observer', '0.1.2'],
