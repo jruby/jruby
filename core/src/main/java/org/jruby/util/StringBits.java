@@ -214,6 +214,104 @@ public final class StringBits {
     }
 
     /**
+     * Reads the bits of a region, given as a position and a length or as a Range, as a non-negative
+     * Integer. A region that runs past the end reads as nil, because a clipped value would be wrong.
+     *
+     * @param length the length argument, or null for a Range
+     * @param opts the keyword arguments, or null when none were given
+     */
+    @CRuby(value = "rb_str_bit_get", file = "string.c", note = "region form")
+    public static IRubyObject bitGetRegion(ThreadContext context, RubyString str, IRubyObject first,
+                                           IRubyObject length, IRubyObject opts) {
+        boolean lsbFirst = lsbFirst(context, opts);
+
+        // Convert the arguments before reading the size: to_int may change the string.
+        BitRange bitRange = null;
+        long begin = 0;
+        long bitLength = 0;
+        if (first instanceof RubyRange range) {
+            if (length != null) throw argumentError(context, "bit length not allowed with a Range");
+            bitRange = bitRange(context, range);
+        } else {
+            begin = bitOffset(context, first);
+            bitLength = bitLength(context, length);
+        }
+
+        ByteList bytes = str.getByteList();
+        long totalBits = totalBits(bytes);
+        if (bitRange != null) {
+            begin = bitRange.begin();
+            if (begin > totalBits) return context.nil;
+            bitLength = bitRange.length(totalBits);
+        } else if (begin > totalBits) {
+            return context.nil;
+        }
+
+        if (bitLength > totalBits - begin) return context.nil;
+        if (bitLength == 0) return RubyFixnum.zero(context.runtime);
+
+        return readRegion(context, bytes, begin, bitLength, lsbFirst);
+    }
+
+    /**
+     * Reads {@code length} (at least 1) bits from {@code begin} as a non-negative Integer. With
+     * {@code lsbFirst} the first bit of the region is the least significant bit of the result.
+     * Otherwise it is the most significant bit.
+     */
+    @CRuby(value = "str_bit_region_read", file = "string.c")
+    private static RubyInteger readRegion(ThreadContext context, ByteList bytes, long begin, long length,
+                                          boolean lsbFirst) {
+        byte[] unsafe = bytes.unsafeBytes();
+        int start = bytes.begin();
+        long end = begin + length;
+        // Up to 63 bits fit in a long. Wider regions are gathered into a little-endian buffer.
+        byte[] buffer = length < Long.SIZE ? null : new byte[(int) ((length + Byte.SIZE - 1) / Byte.SIZE)];
+        long word = 0;
+
+        for (long position = begin; position < end; ) {
+            int byteIndex = (int) (position / Byte.SIZE);
+            int low = (int) (position % Byte.SIZE);
+            int high = (end - 1) / Byte.SIZE == byteIndex ? (int) ((end - 1) % Byte.SIZE) : 7;
+            int count = high - low + 1;
+            int value = Byte.toUnsignedInt(unsafe[start + byteIndex]);
+
+            // The bits of this byte, with the lowest-valued bit of the result first.
+            int chunk;
+            long shift;
+            if (lsbFirst) {
+                chunk = (value >>> low) & ((1 << count) - 1);
+                shift = position - begin;
+            } else {
+                chunk = (value >>> (7 - high)) & ((1 << count) - 1);
+                shift = (end - 1) - (position + count - 1);
+            }
+
+            if (buffer == null) {
+                word |= (long) chunk << shift;
+            } else {
+                int index = (int) (shift / Byte.SIZE);
+                int offset = (int) (shift % Byte.SIZE);
+                buffer[index] |= (byte) (chunk << offset);
+                if (offset + count > Byte.SIZE) buffer[index + 1] |= (byte) (chunk >>> (Byte.SIZE - offset));
+            }
+            position += count;
+        }
+
+        if (buffer == null) return RubyFixnum.newFixnum(context.runtime, word);
+
+        reverse(buffer);
+        return RubyBignum.bignorm(context.runtime, new BigInteger(1, buffer));
+    }
+
+    private static void reverse(byte[] bytes) {
+        for (int i = 0, j = bytes.length - 1; i < j; i++, j--) {
+            byte tmp = bytes[i];
+            bytes[i] = bytes[j];
+            bytes[j] = tmp;
+        }
+    }
+
+    /**
      * Implements {@code bit_set}, {@code bit_clear} and {@code bit_flip}. The target is a single bit
      * position, a position followed by a length, or a Range of positions.
      *
