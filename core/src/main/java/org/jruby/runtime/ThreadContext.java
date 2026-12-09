@@ -99,8 +99,11 @@ public final class ThreadContext {
     private final static int INITIAL_SIZE = 10;
     private final static int INITIAL_FRAMES_SIZE = 10;
 
-    /** The number of calls after which to do a thread event poll */
-    private final static int CALL_POLL_COUNT = 0xFFF;
+    /**
+     * Set by RubyThread#interrupt when this context has thread events to handle, and checked by every
+     * {@link #callThreadPoll(ThreadContext)}. Starts set, so a thread polls once for events sent before it had a context.
+     */
+    public volatile boolean pendingEvents = true;
 
     // runtime, nil, and runtimeCache cached here for speed of access from any thread
     public final Ruby runtime;
@@ -799,19 +802,18 @@ public final class ThreadContext {
         getCurrentFrame().setVisibility(visibility);
     }
 
+    @SuppressWarnings("AmbiguousMethodReference")
     public void pollThreadEvents() {
         thread.pollThreadEvents(this);
     }
 
-    public int callNumber = 0;
-
-    public int getCurrentTarget() {
-        return callNumber;
+    public static void pollThreadEvents(ThreadContext context) {
+        context.thread.pollThreadEvents(context);
     }
 
     @SuppressWarnings("AmbiguousMethodReference")
     public void callThreadPoll() {
-        if ((callNumber++ & CALL_POLL_COUNT) == 0) pollThreadEvents();
+        if (pendingEvents) pollThreadEvents();
     }
 
     /**
@@ -819,12 +821,17 @@ public final class ThreadContext {
      *
      * See vm_check_ints_blocking and RUBY_VM_CHECK_INTS_BLOCKING in CRuby.
      */
+    @SuppressWarnings("AmbiguousMethodReference")
     public void blockingThreadPoll() {
         thread.blockingThreadPoll(this);
     }
 
+    public static void blockingThreadPoll(ThreadContext context) {
+        context.thread.blockingThreadPoll(context);
+    }
+
     public static void callThreadPoll(ThreadContext context) {
-        if ((context.callNumber++ & CALL_POLL_COUNT) == 0) context.pollThreadEvents();
+        if (context.pendingEvents) pollThreadEvents(context);
     }
 
     public void trace(RubyEvent event, String name, RubyModule implClass) {

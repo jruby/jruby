@@ -94,7 +94,7 @@ public class RubyUNIXServer extends RubyUNIXSocket {
 
                 if (!ready) {
                     // we were woken up without being selected...poll for thread events and go back to sleep
-                    context.pollThreadEvents();
+                    ThreadContext.pollThreadEvents(context);
 
                 } else {
                     UnixSocketChannel socketChannel = asUnixServer().accept();

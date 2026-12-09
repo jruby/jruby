@@ -1222,7 +1222,7 @@ public class RubyProcess {
                 }
             });
         } catch (InterruptedException ie) {
-            context.pollThreadEvents();
+            ThreadContext.pollThreadEvents(context);
             // try again
         } catch (Throwable t) {
             throwException(t);

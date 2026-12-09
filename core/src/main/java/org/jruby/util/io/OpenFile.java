@@ -1720,7 +1720,7 @@ public class OpenFile implements Finalizable {
 
                 // keep selecting for read until ready, polling each time we wake up
                 while (!context.getThread().select(fd.chSelect, fptr, SelectionKey.OP_READ)) {
-                    context.pollThreadEvents();
+                    ThreadContext.pollThreadEvents(context);
                 }
             }
         } finally {
@@ -2570,7 +2570,7 @@ public class OpenFile implements Finalizable {
         int n, r, offset = 0;
 
         /* don't write anything if current thread has a pending interrupt. */
-        context.blockingThreadPoll();
+        ThreadContext.blockingThreadPoll(context);
 
         boolean locked = lock();
         try {

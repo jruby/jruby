@@ -1943,7 +1943,7 @@ public class RubyKernel {
             while (true) {
                 block.yieldSpecific(context);
 
-                context.pollThreadEvents();
+                ThreadContext.pollThreadEvents(context);
             }
         }
         catch (RaiseException ex) {

@@ -128,7 +128,7 @@ public class RubyTCPSocket extends RubyIPSocket {
                 if (connected || waitConnectable(context, channel, timeout)) {
                     // complete connection
                     while (!channel.finishConnect()) {
-                        context.pollThreadEvents();
+                        ThreadContext.pollThreadEvents(context);
                     }
 
                     return channel;
@@ -172,7 +172,7 @@ public class RubyTCPSocket extends RubyIPSocket {
                     return lookup.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
                 } catch (InterruptedException e) {
                     // let Thread#raise and Thread#kill through, then keep waiting
-                    context.pollThreadEvents();
+                    ThreadContext.pollThreadEvents(context);
                 }
             }
         } catch (TimeoutException e) {
