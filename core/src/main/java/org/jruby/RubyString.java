@@ -4720,6 +4720,19 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
         return asFixnum(context, StringBits.bitCount(context, this, offset, length, opts));
     }
 
+    @CRuby(value = "rb_str_bit_index", file = "string.c", note = "argument count and keywords")
+    @JRubyMethod(name = "bit_index", required = 1, optional = 3, checkArity = false, keywords = true)
+    public IRubyObject bit_index(ThreadContext context, IRubyObject[] args) {
+        IRubyObject opts = takeKeywords(context) ? args[args.length - 1] : null;
+        int positional = opts == null ? args.length : args.length - 1;
+        Arity.checkArgumentCount(context, positional, 1, 3);
+
+        IRubyObject first = positional > 1 ? args[1] : null;
+        IRubyObject length = positional > 2 ? args[2] : null;
+        long index = StringBits.bitIndex(context, this, args[0], first, length, opts);
+        return index < 0 ? context.nil : asFixnum(context, index);
+    }
+
     @JRubyMethod(name = "bitwise_not")
     public IRubyObject bitwise_not(ThreadContext context) {
         return StringBits.bitwiseNot(context, this);

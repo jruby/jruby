@@ -25,8 +25,8 @@ import static org.jruby.api.Error.indexError;
 
 /**
  * Bit access to the bytes of a String: {@code String#bit_get}, {@code #bit_set?}, {@code #bit_set},
- * {@code #bit_clear}, {@code #bit_flip} and {@code #bit_count}, and the byte-wise operations
- * {@code #bitwise_not}, {@code #bitwise_and}, {@code #bitwise_or} and {@code #bitwise_xor}.
+ * {@code #bit_clear}, {@code #bit_flip}, {@code #bit_count} and {@code #bit_index}, and the byte-wise
+ * operations {@code #bitwise_not}, {@code #bitwise_and}, {@code #bitwise_or} and {@code #bitwise_xor}.
  *
  * <p>Bit positions count from the first byte of the string. Within a byte, bit 0 is the least
  * significant bit by default ({@code lsb_first: true}). With {@code lsb_first: false} the bytes stay
@@ -418,6 +418,101 @@ public final class StringBits {
             count += Integer.bitCount(Byte.toUnsignedInt(bytes[i]));
         }
         return count;
+    }
+
+    /**
+     * Finds the first bit equal to {@code bit}, from a position to the end of the string, or in a window
+     * given as a position and a length or as a Range. A window that runs past the end is clipped to the
+     * bits that exist.
+     *
+     * @param first the position or Range argument, or null when it was not given
+     * @param length the length argument, or null when it was not given
+     * @param opts the keyword arguments, or null when none were given
+     * @return the position of the bit, counted from the start of the string, or -1 if none matches
+     */
+    @CRuby(value = "rb_str_bit_index", file = "string.c", note = "argument handling and window")
+    public static long bitIndex(ThreadContext context, RubyString str, IRubyObject bit, IRubyObject first,
+                                IRubyObject length, IRubyObject opts) {
+        boolean lsbFirst = lsbFirst(context, opts);
+        int bitValue = bitArgument(context, bit);
+
+        // Convert the arguments before reading the size: to_int may change the string.
+        BitRange bitRange = null;
+        long begin = 0;
+        long bitLength = 0;
+        if (first instanceof RubyRange range) {
+            if (length != null) throw argumentError(context, "bit length not allowed with a Range");
+            bitRange = bitRange(context, range);
+        } else if (first != null) {
+            begin = bitOffset(context, first);
+            if (length != null) bitLength = bitLength(context, length);
+        }
+
+        ByteList bytes = str.getByteList();
+        long totalBits = totalBits(bytes);
+        if (bitRange != null) {
+            begin = bitRange.begin();
+            if (begin > totalBits) return -1;
+            bitLength = bitRange.length(totalBits);
+        } else {
+            if (begin >= totalBits) return -1;
+            if (length == null) bitLength = totalBits - begin;
+        }
+
+        long available = totalBits - begin;
+        if (bitLength > available) bitLength = available;
+        if (bitLength == 0) return -1;
+
+        return findBit(bytes, begin, begin + bitLength, bitValue, lsbFirst);
+    }
+
+    /**
+     * Converts the bit argument of {@code bit_index} with {@code to_int}. It must be 0 or 1.
+     */
+    @CRuby(value = "str_bit_arg", file = "string.c")
+    private static int bitArgument(ThreadContext context, IRubyObject bit) {
+        RubyInteger integer = toInteger(context, bit);
+        if (!(integer instanceof RubyFixnum fixnum)) throw argumentError(context, "expected 0 or 1 as bit");
+
+        long value = fixnum.getValue();
+        if (value != 0 && value != 1) throw argumentError(context, "expected 0 or 1 as bit: " + value);
+
+        return (int) value;
+    }
+
+    /**
+     * Returns the position of the first bit from {@code begin} to {@code end - 1} that equals
+     * {@code bit}, or -1. The window must be in the string and not empty.
+     */
+    @CRuby(value = "str_bit_index", file = "string.c")
+    private static long findBit(ByteList bytes, long begin, long end, int bit, boolean lsbFirst) {
+        byte[] unsafe = bytes.unsafeBytes();
+        int start = bytes.begin();
+        int invert = bit == 1 ? 0 : 0xFF;
+        long noMatch = bit == 1 ? 0 : -1;
+        int byteIndex = (int) (begin / Byte.SIZE);
+        int lastByte = (int) ((end - 1) / Byte.SIZE);
+        int low = (int) (begin % Byte.SIZE);
+
+        for (; byteIndex <= lastByte; byteIndex++, low = 0) {
+            // Skip words with no matching bit. Every byte before lastByte is a whole byte of the window.
+            while (low == 0 && lastByte - byteIndex >= Long.BYTES) {
+                if ((long) BYTES_AS_LONGS.get(unsafe, start + byteIndex) != noMatch) break;
+                byteIndex += Long.BYTES;
+            }
+
+            int high = byteIndex == lastByte ? (int) ((end - 1) % Byte.SIZE) : 7;
+            int value = Byte.toUnsignedInt(unsafe[start + byteIndex]) ^ invert;
+            int matching = value & regionByteMask(low, high, lsbFirst);
+            if (matching == 0) continue;
+
+            // MSB-first numbers the highest bit of the byte as its first.
+            int logical = lsbFirst ?
+                    Integer.numberOfTrailingZeros(matching) :
+                    Integer.numberOfLeadingZeros(matching) - 24;
+            return (long) byteIndex * Byte.SIZE + logical;
+        }
+        return -1;
     }
 
     /**
