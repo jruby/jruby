@@ -122,6 +122,7 @@ import static org.jruby.api.Convert.asSymbol;
 import static org.jruby.api.Convert.toInt;
 import static org.jruby.api.Create.allocArray;
 import static org.jruby.api.Create.dupString;
+import static org.jruby.api.Create.newArray;
 import static org.jruby.api.Create.newEmptyString;
 import static org.jruby.api.Create.newHash;
 import static org.jruby.api.Create.newSharedString;
@@ -1885,17 +1886,12 @@ public class RubyKernel {
         // ignore if it's not a global var
         if (var.charAt(0) != '$') return context.nil;
 
-        if (argc > 1) {
-            ArrayList<IRubyObject> success = new ArrayList<>(argc);
-            for (int i = 1; i < argc; i++) {
-                if (globalVariables(context).untraceVar(var, args[i])) success.add(args[i]);
-            }
-            return RubyArray.newArray(context.runtime, success);
-        } else {
-            globalVariables(context).untraceVar(var);
-        }
+        // Like CRuby: without a command (or with nil) remove all traces and return the removed commands,
+        // otherwise return [command] if it was a trace of the variable and nil if not.
+        IRubyObject command = argc > 1 ? args[1] : context.nil;
+        if (command.isNil()) return newArray(context, globalVariables(context).untraceVar(var));
 
-        return context.nil;
+        return globalVariables(context).untraceVar(var, command) ? newArray(context, command) : context.nil;
     }
 
     @JRubyMethod(required = 1, optional = 1, checkArity = false)
