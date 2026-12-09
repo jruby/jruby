@@ -824,10 +824,13 @@ public abstract class RubyArray<T extends IRubyObject> extends RubyObject implem
 
     public abstract IRubyObject index(ThreadContext context, IRubyObject obj);
 
-    @JRubyMethod(name = {"index", "find_index"})
+    @JRubyMethod(name = {"index", "find_index"}, keywords = true)
     public abstract IRubyObject index(ThreadContext context, IRubyObject obj, Block unused);
 
-    @JRubyMethod(name = {"index", "find_index"})
+    @JRubyMethod(name = {"index", "find_index"}, keywords = true)
+    public abstract IRubyObject index(ThreadContext context, IRubyObject obj, IRubyObject opts, Block unused);
+
+    @JRubyMethod(name = {"index", "find_index"}, keywords = true)
     public abstract IRubyObject index(ThreadContext context, Block block);
 
     @JRubyMethod
@@ -836,10 +839,13 @@ public abstract class RubyArray<T extends IRubyObject> extends RubyObject implem
     @JRubyMethod
     public abstract IRubyObject bsearch_index(ThreadContext context, Block block);
 
-    @JRubyMethod
+    @JRubyMethod(keywords = true)
     public abstract IRubyObject rindex(ThreadContext context, IRubyObject obj, Block unused);
 
-    @JRubyMethod
+    @JRubyMethod(keywords = true)
+    public abstract IRubyObject rindex(ThreadContext context, IRubyObject obj, IRubyObject opts, Block unused);
+
+    @JRubyMethod(keywords = true)
     public abstract IRubyObject rindex(ThreadContext context, Block block);
 
     @Deprecated(since = "10.0.0.0")
