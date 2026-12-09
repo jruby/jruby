@@ -5283,13 +5283,17 @@ public class RubyIO extends RubyObject implements IOEncodable, Closeable, Flusha
         try {
             int read = OpenFile.preadInternal(context, fptr, fd, wrap, from, length);
 
+            // Like CRuby, a failed read keeps the length of the buffer.
+            if (read < 0) throw context.runtime.newErrnoFromErrno(fptr.errno(), fptr.getPath());
+
+            if (read == 0) {
+                string.setReadLength(0);
+                throw context.runtime.newEOFError();
+            }
+
             string.setReadLength(read);
 
             return string;
-        } catch (EOFError e) {
-            string.setReadLength(0);
-
-            throw e;
         } finally {
             if (locked) fptr.unlock();
         }
@@ -5312,6 +5316,8 @@ public class RubyIO extends RubyObject implements IOEncodable, Closeable, Flusha
         boolean locked = fptr.lock();
         try {
             int written = OpenFile.pwriteInternal(context, fptr, fd, wrap, off, length);
+
+            if (written < 0) throw context.runtime.newErrnoFromErrno(fptr.errno(), fptr.getPath());
 
             return asFixnum(context, written);
         } finally {
