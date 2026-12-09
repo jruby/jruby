@@ -146,7 +146,8 @@ public class ThreadService extends ThreadLocal<SoftReference<ThreadContext>> {
     }
 
     public void teardown() {
-        final RubyThread current = getCurrentContext(this).getThread();
+        final ThreadContext context = getCurrentContext(this);
+        final RubyThread current = context.getThread();
         // kill and await all live Ruby threads
         for (RubyThread rth : getActiveRubyThreads()) {
             // don't kill current thread that is doing teardown
@@ -155,7 +156,7 @@ public class ThreadService extends ThreadLocal<SoftReference<ThreadContext>> {
             if (rth.isAdopted()) continue;
 
             try {
-                rth.kill();
+                rth.kill(context);
                 rth.join(mainContext);
             } catch (RaiseException re) {
                 // ignore Ruby exceptions raised out of join
