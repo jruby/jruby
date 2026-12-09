@@ -57,6 +57,74 @@ describe "Array#rindex" do
     result.should == 3
   end
 
+  ruby_version_is "4.1" do
+    it "starts searching backward at a non-negative offset" do
+      [1, 2, 1, 2].rindex(1, offset: 1).should == 0
+      [1, 2, 1, 2].rindex(1, offset: 3).should == 2
+    end
+
+    it "starts searching at a negative offset relative to the end" do
+      [1, 2, 1, 2].rindex(2, offset: -2).should == 1
+    end
+
+    it "clamps an offset past the end of the array" do
+      array = [1, 2, 1, 2]
+      array.rindex(1, offset: array.size).should == 2
+    end
+
+    it "returns nil when a negative offset is before the start of the array" do
+      array = [1, 2, 1, 2]
+      array.rindex(1, offset: -array.size - 1).should == nil
+    end
+
+    it "ignores the block if there is an argument and an offset" do
+      -> {
+        [4, 2, 1, 5, 1, 3].rindex(1, offset: 2) { |x| x < 2 }.should == 2
+      }.should complain(/given block not used/)
+    end
+
+    it "starts calling the block at the offset" do
+      [4, 2, 1, 5, 1, 3].rindex(offset: 3) { |x| x < 2 }.should == 2
+      [4, 2, 1, 5, 1, 3].rindex(offset: -3) { |x| x < 2 }.should == 2
+    end
+
+    it "returns an Enumerator that starts at the offset when given only an offset" do
+      enum = [4, 2, 1, 5, 1, 3].rindex(offset: 3)
+      enum.should.instance_of?(Enumerator)
+      enum.each { |x| x < 2 }.should == 2
+    end
+
+    it "converts the offset with #to_int" do
+      offset = mock('offset')
+      offset.should_receive(:to_int).and_return(1)
+      [1, 2, 1, 2].rindex(1, offset: offset).should == 0
+    end
+
+    it "starts at the end of the array if converting the offset shrinks it" do
+      array = Array.new(10, 0)
+      offset = Object.new
+      offset.define_singleton_method(:to_int) { array.pop(8); 5 }
+      array.rindex(0, offset: offset).should == 1
+    end
+
+    it "raises a TypeError if the offset cannot be converted to an Integer" do
+      -> { [1, 2].rindex(1, offset: nil) }.should.raise(TypeError)
+      -> { [1, 2].rindex(1, offset: "1") }.should.raise(TypeError)
+    end
+
+    it "raises an ArgumentError for an unknown keyword" do
+      -> { [1, 2].rindex(1, foo: 1) }.should.raise(ArgumentError, "unknown keyword: :foo")
+    end
+
+    it "treats a positional Hash as the object to search for" do
+      [{ offset: 1 }, 1].rindex({ offset: 1 }).should == 0
+    end
+
+    it "does not take the offset from a positional Hash after the object" do
+      -> { [1, 2, 1].rindex(1, { offset: 1 }) }.should.raise(ArgumentError)
+    end
+  end
+
   it "returns correct index even after delete_at" do
     array = ["fish", "bird", "lion", "cat"]
     array.delete_at(0)

@@ -119,6 +119,8 @@ import static org.jruby.runtime.Helpers.hashEnd;
 import static org.jruby.runtime.Helpers.memchr;
 import static org.jruby.runtime.Helpers.murmurCombine;
 import static org.jruby.runtime.Helpers.validateBufferLength;
+import static org.jruby.runtime.ThreadContext.hasNonemptyKeywords;
+import static org.jruby.runtime.ThreadContext.resetCallInfo;
 import static org.jruby.util.Inspector.EMPTY_ARRAY_BL;
 import static org.jruby.util.Inspector.RECURSIVE_ARRAY_BL;
 
@@ -2155,23 +2157,70 @@ public class RubyArrayNative<T extends IRubyObject> extends RubyArray<T> {
 
     @CRuby(value = "rb_ary_index", file = "array.c")
     public IRubyObject index(ThreadContext context, IRubyObject obj) {
+        return indexFrom(context, obj, 0);
+    }
+
+    @CRuby(value = "rb_ary_index", file = "array.c", note = "one argument")
+    public IRubyObject index(ThreadContext context, IRubyObject obj, Block block) {
+        // index(offset: n) passes only keywords, so there is no object to search for
+        if (hasNonemptyKeywords(resetCallInfo(context))) return indexWithOffset(context, obj, block);
+
+        if (block.isGiven()) warn(context, "given block not used");
+        return indexFrom(context, obj, 0);
+    }
+
+    @CRuby(value = "rb_ary_index", file = "array.c", note = "two arguments")
+    public IRubyObject index(ThreadContext context, IRubyObject obj, IRubyObject opts, Block unused) {
+        if (!hasNonemptyKeywords(resetCallInfo(context))) throw argumentError(context, 2, 0, 1);
+
+        if (unused.isGiven()) warn(context, "given block not used");
+        int pos = indexOffset(context, opts);
+        return pos < 0 ? context.nil : indexFrom(context, obj, pos);
+    }
+
+    @CRuby(value = "rb_ary_index", file = "array.c", note = "no arguments")
+    public IRubyObject index(ThreadContext context, Block block) {
+        resetCallInfo(context);
+        if (!block.isGiven()) return enumeratorize(context.runtime, this, "index");
+
+        return indexFrom(context, block, 0);
+    }
+
+    private IRubyObject indexWithOffset(ThreadContext context, IRubyObject opts, Block block) {
+        if (!block.isGiven()) return enumeratorize(context.runtime, this, "index", new IRubyObject[] { ((RubyHash) opts).dup(context) }, true);
+
+        int pos = indexOffset(context, opts);
+        return pos < 0 ? context.nil : indexFrom(context, block, pos);
+    }
+
+    /**
+     * The position at which index starts searching, or -1 if a negative offset: is before the start of the array.
+     */
+    private int indexOffset(ThreadContext context, IRubyObject opts) {
+        IRubyObject initpos = offsetOption(context, opts);
+        if (initpos == null) return 0;
+
+        long pos = toLong(context, initpos);
+        if (pos < 0 && (pos += realLength) < 0) return -1;
+        return (int) Math.min(pos, realLength);
+    }
+
+    @CRuby(value = "offset_option", file = "array.c")
+    private static IRubyObject offsetOption(ThreadContext context, IRubyObject opts) {
+        return ArgsUtil.extractKeywordArg(context, (RubyHash) opts, "offset");
+    }
+
+    private IRubyObject indexFrom(ThreadContext context, IRubyObject obj, int pos) {
         final int kind = searchKind(context, obj);
-        for (int i = 0; i < realLength; i++) {
+        for (int i = pos; i < realLength; i++) {
             if (searchEqual(context, kind, eltOk(i), obj)) return asFixnum(context, i);
         }
 
         return context.nil;
     }
 
-    public IRubyObject index(ThreadContext context, IRubyObject obj, Block unused) {
-        if (unused.isGiven()) warn(context, "given block not used");
-        return index(context, obj);
-    }
-
-    public IRubyObject index(ThreadContext context, Block block) {
-        if (!block.isGiven()) return enumeratorize(context.runtime, this, "index");
-
-        for (int i = 0; i < realLength; i++) {
+    private IRubyObject indexFrom(ThreadContext context, Block block, int pos) {
+        for (int i = pos; i < realLength; i++) {
             if (block.yield(context, eltOk(i)).isTrue()) return asFixnum(context, i);
         }
 
@@ -2250,36 +2299,72 @@ public class RubyArrayNative<T extends IRubyObject> extends RubyArray<T> {
     public IRubyObject rindex(ThreadContext context, IRubyObject obj) {
         unpack(context);
 
-        final int kind = searchKind(context, obj);
-        int i = realLength;
+        return rindexFrom(context, obj, realLength - 1);
+    }
 
-        while (i-- > 0) {
-            if (i > realLength) {
-                i = realLength;
-                continue;
-            }
+    @CRuby(value = "rb_ary_rindex", file = "array.c", note = "one argument")
+    public IRubyObject rindex(ThreadContext context, IRubyObject obj, Block block) {
+        // rindex(offset: n) passes only keywords, so there is no object to search for
+        if (hasNonemptyKeywords(resetCallInfo(context))) return rindexWithOffset(context, obj, block);
+
+        if (block.isGiven()) warn(context, "given block not used");
+        return rindex(context, obj);
+    }
+
+    @CRuby(value = "rb_ary_rindex", file = "array.c", note = "two arguments")
+    public IRubyObject rindex(ThreadContext context, IRubyObject obj, IRubyObject opts, Block unused) {
+        if (!hasNonemptyKeywords(resetCallInfo(context))) throw argumentError(context, 2, 0, 1);
+
+        if (unused.isGiven()) warn(context, "given block not used");
+        int i = rindexOffset(context, opts);
+        unpack(context);
+
+        return rindexFrom(context, obj, i);
+    }
+
+    @CRuby(value = "rb_ary_rindex", file = "array.c", note = "no arguments")
+    public IRubyObject rindex(ThreadContext context, Block block) {
+        resetCallInfo(context);
+        if (!block.isGiven()) return enumeratorize(context.runtime, this, "rindex");
+
+        return rindexFrom(context, block, realLength - 1);
+    }
+
+    private IRubyObject rindexWithOffset(ThreadContext context, IRubyObject opts, Block block) {
+        if (!block.isGiven()) return enumeratorize(context.runtime, this, "rindex", new IRubyObject[] { ((RubyHash) opts).dup(context) }, true);
+
+        return rindexFrom(context, block, rindexOffset(context, opts));
+    }
+
+    /**
+     * The position at which rindex starts searching backward, or -1 if a negative offset: is before the start of
+     * the array.
+     */
+    private int rindexOffset(ThreadContext context, IRubyObject opts) {
+        IRubyObject offsetArg = offsetOption(context, opts);
+        if (offsetArg == null) return realLength - 1;
+
+        long offset = toLong(context, offsetArg);
+        // to_int may have resized the array
+        int i = realLength - 1;
+        if (offset < 0 && (offset += realLength) < 0) return -1;
+        return offset < i ? (int) offset : i;
+    }
+
+    private IRubyObject rindexFrom(ThreadContext context, IRubyObject obj, int i) {
+        final int kind = searchKind(context, obj);
+        for (; i >= 0; i--) {
             if (searchEqual(context, kind, eltOk(i), obj)) return asFixnum(context, i);
+            if (i > realLength) break;
         }
 
         return context.nil;
     }
 
-    public IRubyObject rindex(ThreadContext context, IRubyObject obj, Block unused) {
-        if (unused.isGiven()) warn(context, "given block not used");
-        return rindex(context, obj);
-    }
-
-    public IRubyObject rindex(ThreadContext context, Block block) {
-        if (!block.isGiven()) return enumeratorize(context.runtime, this, "rindex");
-
-        int i = realLength;
-
-        while (i-- > 0) {
-            if (i >= realLength) {
-                i = realLength;
-                continue;
-            }
+    private IRubyObject rindexFrom(ThreadContext context, Block block, int i) {
+        for (; i >= 0; i--) {
             if (block.yield(context, eltOk(i)).isTrue()) return asFixnum(context, i);
+            if (i > realLength) break;
         }
 
         return context.nil;
