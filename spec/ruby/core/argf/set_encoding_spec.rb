@@ -38,4 +38,15 @@ describe "ARGF.set_encoding" do
       @argf.gets.encoding.should == Encoding::EUC_JP
     end
   end
+
+  it "returns self" do
+    argf [@file] do
+      @argf.set_encoding(Encoding::US_ASCII).should equal(@argf)
+      @argf.set_encoding("us-ascii").should equal(@argf)
+      @argf.set_encoding(Encoding::US_ASCII, Encoding::EUC_JP).should equal(@argf)
+      @argf.set_encoding("us-ascii:euc-jp").should equal(@argf)
+      @argf.set_encoding("us-ascii", invalid: :replace).should equal(@argf)
+      @argf.set_encoding("us-ascii", "euc-jp", invalid: :replace).should equal(@argf)
+    end
+  end
 end

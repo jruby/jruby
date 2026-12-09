@@ -31,6 +31,8 @@
 package org.jruby.internal.runtime;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 import org.jruby.Ruby;
 import org.jruby.RubyProc;
@@ -76,7 +78,9 @@ public final class GlobalVariable {
         if (traces == null) {
             traces = new ArrayList<IRubyObject>(1);
         }
-        traces.add(command);
+        // Like CRuby's trace_var, add in front: the most recently added command is called first
+        // and comes first in the Array untrace_var returns.
+        traces.add(0, command);
     }
 
     public boolean removeTrace(IRubyObject command) {
@@ -87,8 +91,10 @@ public final class GlobalVariable {
         return true;
     }
 
-    public void removeTraces() {
+    public List<IRubyObject> removeTraces() {
+        List<IRubyObject> removed = traces == null ? Collections.emptyList() : traces;
         traces = null;
+        return removed;
     }
 
     public void setAccessor(IAccessor accessor) {
