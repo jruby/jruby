@@ -1,4 +1,1 @@
 fails:IO::Buffer#free with a file-backed buffer created with .map frees mapped memory and nullifies the buffer
-fails:IO::Buffer#free with a slice of a buffer nullifies buffer, invalidating the slice
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#free raises FrozenError without freeing a frozen buffer
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#free allows internal cleanup after a buffer is frozen inside .for
