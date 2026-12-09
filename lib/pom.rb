@@ -47,7 +47,7 @@ default_gems = [
   # https://github.com/ruby/io-nonblock/issues/4
   # ['io-nonblock', '0.3.2'],
   ['io-wait', '1.0.0'],
-  ['ipaddr', '1.3.0'],
+  ['ipaddr', '1.3.1'],
   ['jar-dependencies', '0.6.2'],
   ['jruby-readline', '1.3.7'],
   ['jruby-openssl', '0.19.5'],
@@ -69,7 +69,7 @@ default_gems = [
   ['resolv', '0.8.1'],
   ['ruby2_keywords', '0.0.5'],
   ['securerandom', '0.4.1'],
-  ['shellwords', '0.2.2'],
+  ['shellwords', '0.3.0'],
   ['singleton', '0.3.0'],
   ['stringio', '3.2.0'],
   ['strscan', '3.1.8'],
