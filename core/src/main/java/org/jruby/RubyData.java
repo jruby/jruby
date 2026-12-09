@@ -250,7 +250,8 @@ public class RubyData {
         RubyHash h = to_h(context, self, Block.NULL_BLOCK);
         h.addAll(context, kwargsHash);
         context.callInfo = CALL_KEYWORD;
-        return DataMethods.rbNew(context, self.getMetaClass(), h);
+        // like rb_data_with, which instantiates rb_obj_class(self) and not a singleton class
+        return DataMethods.rbNew(context, self.getType(), h);
     }
 
     public static class DataMethods {
@@ -449,7 +450,8 @@ public class RubyData {
     }
 
     private static IRubyObject inspectData(ThreadContext context, RubyString prefix, IRubyObject s, boolean recur) {
-        RubyString cname = s.getMetaClass().rubyName(context);
+        // like inspect_struct, which names rb_obj_class(s) and not a singleton class
+        RubyString cname = s.getType().rubyName(context);
         RubyString str = prefix;
         char first = cname.charAt(0);
 

@@ -6,6 +6,12 @@ describe :data_inspect, shared: true do
     a.send(@method).should == '#<data DataSpecs::Measure amount=42, unit="km">'
   end
 
+  it "returns a string representation with the class name when the object has a singleton class" do
+    a = DataSpecs::Measure.new(42, "km")
+    a.singleton_class
+    a.send(@method).should == '#<data DataSpecs::Measure amount=42, unit="km">'
+  end
+
   it "returns a string representation without the class name for anonymous structs" do
     Data.define(:a).new("").send(@method).should == '#<data a="">'
   end
