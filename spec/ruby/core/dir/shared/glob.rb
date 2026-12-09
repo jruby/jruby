@@ -598,6 +598,13 @@ ruby_version_is "4.1" do
         ]
       end
 
+      it "does not recurse through a symlink to a directory matched by a plain component after '***/'" do
+        mkdir_p '1/2/3'
+        touch '1/2/3/file.txt'
+        File.symlink('../..', '1/2/3/to1')
+        Dir.send(@method, '***/1/2/***/file.txt').should == %w[1/2/3/file.txt]
+      end
+
       it "matches a cyclic directory symlink itself without descending into it" do
         File.symlink('.', 'loop')
         Dir.send(@method, '***/*').should == %w[

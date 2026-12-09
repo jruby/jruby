@@ -28,11 +28,15 @@
 
 package org.jruby.util;
 
+import java.io.IOException;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
+import jnr.posix.FileStat;
 import org.jcodings.Encoding;
 import org.jcodings.specific.ASCIIEncoding;
 import org.jruby.Ruby;
@@ -75,6 +79,7 @@ public class Dir {
     public final static byte[] SLASH = new byte[]{'/'};
     public final static byte[] STAR = new byte[]{'*'};
     public final static byte[] DOUBLE_STAR = new byte[]{'*','*'};
+    private final static byte[] TRIPLE_STAR = new byte[]{'*','*','*'};
 
     private static boolean isdirsep(int c) {
         return c == '/' || DOSISH && c == '\\';
@@ -380,6 +385,20 @@ public class Dir {
             && bytes[pos + 2] == '/';
     }
 
+    // Length of a recursive glob segment ("**/" or "***/") at pos, or 0 if there is none.
+    @CRuby(value = "glob_recursive_length", file = "dir.c")
+    private static int recursiveLength(byte[] bytes, int pos, int end) {
+        if (end - pos < 3 || bytes[pos] != '*' || bytes[pos + 1] != '*') return 0;
+        if (bytes[pos + 2] == '/') return 3;
+        if (end - pos >= 4 && bytes[pos + 2] == '*' && bytes[pos + 3] == '/') return 4;
+        return 0;
+    }
+
+    // "**" recurses into directories; "***" also follows symlinks to directories.
+    private static boolean isRecursiveSegment(byte[] segment) {
+        return Arrays.equals(segment, DOUBLE_STAR) || Arrays.equals(segment, TRIPLE_STAR);
+    }
+
     // Look for slash, starting from 'start' position, until 'end'.
     private static int nextSlashIndex(byte[] bytes, int start, int end) {
         int idx = start;
@@ -503,7 +522,7 @@ public class Dir {
         return alternatives;
     }
 
-    // CRuby keeps a group that follows a recursive "**" segment and has no '/' in it.
+    // CRuby keeps a group that follows a recursive "**" or "***" segment and has no '/' in it.
     @CRuby(value = "glob_helper", file = "dir.c")
     private static boolean isMatchedPerEntry(byte[] bytes, int begin, int lbrace, int rbrace) {
         for (int i = lbrace + 1; i < rbrace; i++) {
@@ -511,7 +530,9 @@ public class Dir {
         }
 
         for (int segment = begin; segment + 2 < lbrace; segment++) {
-            if ((segment == begin || bytes[segment - 1] == '/') && isDoubleStarAndSlash(bytes, segment)) return true;
+            if ((segment == begin || bytes[segment - 1] == '/') && recursiveLength(bytes, segment, lbrace) != 0) {
+                return true;
+            }
         }
 
         return false;
@@ -785,10 +806,11 @@ public class Dir {
         byte[] bytes = path.getUnsafeBytes();
         final byte[] scheme = extractScheme(bytes, begin, end);
         if (scheme != null) path.delete(begin, scheme.length);
-        return glob_helper(runtime, cwd, scheme, path, -1, flags, Dir.glob_caller, arg);
+        return glob_helper(runtime, cwd, scheme, path, -1, flags, Dir.glob_caller, arg, null);
     }
 
-    private static int glob_helper(Ruby runtime, String cwd, byte[] scheme, ByteList b, int sub, int flags, GlobFunc<GlobArgs> func, GlobArgs arg) {
+    private static int glob_helper(Ruby runtime, String cwd, byte[] scheme, ByteList b, int sub, int flags,
+                                   GlobFunc<GlobArgs> func, GlobArgs arg, GlobDirectory ancestors) {
         byte[] path = b.getUnsafeBytes();
         int begin = b.getBegin();
         int end = begin + b.length();
@@ -822,16 +844,17 @@ public class Dir {
             if (magical.compareTo(nonMagic) > 0) {
                 do {
                     byte[] base = extract_path(path, begin, ptr);
-                    byte[] dir = begin == ptr ? new byte[] { '.' } : base;
-                    if (scheme != null) dir = prependScheme(scheme, dir, 0, dir.length);
                     byte[] magic = extract_path(path, ptr, segmentEnd);
                     boolean recursive = false;
+                    boolean followSymlinks = false;
+                    boolean matchDirOnly = false;
 
-                    FileResource resource = JRubyFile.createResource(runtime, cwd, decodePath(dir, 0, dir.length, enc));
+                    FileResource resource = segmentDirectory(runtime, cwd, scheme, path, begin, ptr, enc);
                     if (!resource.isDirectory()) break mainLoop;
 
-                    if (slashIndex != -1 && Arrays.equals(magic, DOUBLE_STAR)) {
+                    if (slashIndex != -1 && isRecursiveSegment(magic)) {
                         recursive = true;
+                        followSymlinks = Arrays.equals(magic, TRIPLE_STAR);
                         ByteList buf = createPath(base, null, enc);
                         int nextStartIndex;
                         int indexOfSlash = slashIndex;
@@ -841,15 +864,24 @@ public class Dir {
                             indexOfSlash = indexOf(path, nextStartIndex, end, (byte) '/');
                             int nextEndIndex = indexOfSlash == -1 ? end : indexOfSlash;
                             magic = extract_path(path, nextStartIndex, nextEndIndex);
-                        } while (Arrays.equals(magic, DOUBLE_STAR) && indexOfSlash != -1);
+                            if (indexOfSlash != -1) followSymlinks |= Arrays.equals(magic, TRIPLE_STAR);
+                        } while (isRecursiveSegment(magic) && indexOfSlash != -1);
+                        matchDirOnly = indexOfSlash == -1 && magic.length == 0;
+
+                        // A directory can only be an ancestor once symlinks are followed.
+                        if (followSymlinks || ancestors != null) {
+                            ancestors = GlobDirectory.push(runtime, resource, ancestors);
+                        }
 
                         int remainingPathStartIndex = Arrays.equals(magic, DOUBLE_STAR) ? nextStartIndex : nextStartIndex - 1;
                         remainingPathStartIndex = base.length > 0 ? remainingPathStartIndex : remainingPathStartIndex + 1;
                         buf.append(path, remainingPathStartIndex, end - remainingPathStartIndex);
                         // Not in MRI but nested ** should not include '.' unless it explicitly asks for them.
                         if ((flags & FNM_DOTMATCH) == 0) flags |= FNM_GLOB_SKIPDOT;
-                        status = glob_helper(runtime, cwd, scheme, buf, base.length, flags, func, arg);
+                        status = glob_helper(runtime, cwd, scheme, buf, base.length, flags, func, arg, ancestors);
                         if (status != 0) break;
+                    } else if (ancestors != null) {
+                        ancestors = GlobDirectory.push(runtime, resource, ancestors);
                     }
 
                     boolean skipdot = (flags & FNM_GLOB_SKIPDOT) != 0;
@@ -866,14 +898,28 @@ public class Dir {
 
                             ByteList resBuf = scheme != null ?  prepend(buf, scheme) : buf;
                             FileResource r = JRubyFile.createResource(runtime, cwd, decodePath(resBuf));
-                            if (!r.isSymLink() && r.isDirectory() && !".".equals(file) && !"..".equals(file)) {
-                                final int len = buf.getRealSize();
-                                buf.append(SLASH);
-                                buf.append(DOUBLE_STAR);
-                                buf.append(path, slashIndex, end - slashIndex);
-                                status = glob_helper(runtime, cwd, scheme, buf, buf.getBegin() + len, flags, func, arg);
-                                if (status != 0) break;
+                            if (!r.isDirectory() || ".".equals(file) || "..".equals(file)) continue;
+
+                            if (r.isSymLink()) {
+                                if (!followSymlinks) continue;
+                                if (ancestors.contains(runtime, r)) {
+                                    // A trailing "***/" still matches the link, but the glob does not descend into it.
+                                    if (matchDirOnly) {
+                                        resBuf.append(SLASH);
+                                        status = func.call(resBuf.getUnsafeBytes(), resBuf.begin(),
+                                                resBuf.getRealSize(), enc, arg);
+                                        if (status != 0) break;
+                                    }
+                                    continue;
+                                }
                             }
+
+                            final int len = buf.getRealSize();
+                            buf.append(SLASH);
+                            buf.append(path, ptr, end - ptr); // the recursive segment and the rest of the pattern
+                            status = glob_helper(runtime, cwd, scheme, buf, buf.getBegin() + len, flags, func, arg,
+                                    ancestors);
+                            if (status != 0) break;
                         } else if (fnmatchBraces(magic, 0, magic.length, fileBytes, 0, fileBytes.length, flags)) {
                             boolean dirMatch = slashIndex == end - 1 &&
                                     JRubyFile.createResource(runtime, cwd, decodePath(buf)).isDirectory();
@@ -897,16 +943,81 @@ public class Dir {
                         if (JRubyFile.createResource(runtime, cwd, fullPath).isDirectory()) {
                             int linkSub = link.begin() + link.realSize();
                             link.append(path, slashIndex, end - slashIndex);
-                            status = glob_helper(runtime, cwd, scheme, link, linkSub, flags, func, arg);
+                            status = glob_helper(runtime, cwd, scheme, link, linkSub, flags, func, arg, ancestors);
                         }
                     }
                     break;
                 }
+            } else if (ancestors != null) {
+                // Like CRuby, a directory reached through a plain segment is also on the path.
+                FileResource resource = segmentDirectory(runtime, cwd, scheme, path, begin, ptr, enc);
+                if (!resource.isDirectory()) break;
+                ancestors = GlobDirectory.push(runtime, resource, ancestors);
             }
             ptr = slashIndex;
         }
 
         return status;
+    }
+
+    // The directory that the segment starting at ptr is matched in.
+    private static FileResource segmentDirectory(Ruby runtime, String cwd, byte[] scheme, byte[] path,
+                                                 int begin, int ptr, Encoding enc) {
+        byte[] dir = begin == ptr ? new byte[] { '.' } : extract_path(path, begin, ptr);
+        if (scheme != null) dir = prependScheme(scheme, dir, 0, dir.length);
+        return JRubyFile.createResource(runtime, cwd, decodePath(dir, 0, dir.length, enc));
+    }
+
+    // Directories on the current traversal path (not every directory visited).
+    // "***/" does not descend into a symlink to one of them.
+    @CRuby(value = "glob_directory", file = "dir.c", note = "adds a real path fallback")
+    private static class GlobDirectory {
+        private final String path;
+        private final FileStat stat;
+        private final String realPath;
+        private final GlobDirectory parent;
+
+        private GlobDirectory(Ruby runtime, FileResource directory, GlobDirectory parent) {
+            // Device and inode where POSIX is native, otherwise the path with symlinks resolved.
+            this.path = directory.absolutePath();
+            this.stat = usesStat(runtime) ? directory.stat() : null;
+            this.realPath = stat == null ? realPath(directory) : null;
+            this.parent = parent;
+        }
+
+        // A recursive segment's zero-depth match continues in the same directory, which is already on top.
+        static GlobDirectory push(Ruby runtime, FileResource directory, GlobDirectory parent) {
+            if (parent != null && parent.path.equals(directory.absolutePath())) return parent;
+
+            return new GlobDirectory(runtime, directory, parent);
+        }
+
+        @CRuby(value = "glob_directory_seen", file = "dir.c")
+        boolean contains(Ruby runtime, FileResource directory) {
+            FileStat other = usesStat(runtime) ? directory.stat() : null;
+            String otherPath = other == null ? realPath(directory) : null;
+
+            for (GlobDirectory ancestor = this; ancestor != null; ancestor = ancestor.parent) {
+                if (other != null ? ancestor.stat != null && ancestor.stat.isIdentical(other) :
+                        otherPath.equals(ancestor.realPath)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static boolean usesStat(Ruby runtime) {
+            return !Platform.IS_WINDOWS && runtime.getPosix().isNative();
+        }
+
+        // File.getCanonicalPath does not resolve symlinks on Windows, but Path.toRealPath does.
+        private static String realPath(FileResource directory) {
+            try {
+                return Paths.get(directory.absolutePath()).toRealPath().toString();
+            } catch (IOException | InvalidPathException e) {
+                return directory.canonicalPath();
+            }
+        }
     }
 
     private static boolean isIgnorableDotOrDotDot(String file, boolean recursive, int flags, boolean skipdot) {
