@@ -2475,6 +2475,15 @@ public class RubyKernel {
         return self.inspect(context);
     }
 
+    /**
+     * Default for the hook Kernel#inspect calls, so a liberal method_missing is never asked for it.
+     */
+    @CRuby(value = "rb_obj_instance_variables_to_inspect", file = "object.c")
+    @JRubyMethod(name = "instance_variables_to_inspect", visibility = PRIVATE)
+    public static IRubyObject instance_variables_to_inspect(ThreadContext context, IRubyObject self) {
+        return context.nil;
+    }
+
     @JRubyMethod(name = "instance_of?")
     public static RubyBoolean instance_of_p(ThreadContext context, IRubyObject self, IRubyObject type) {
         return ((RubyBasicObject)self).instance_of_p(context, type);
