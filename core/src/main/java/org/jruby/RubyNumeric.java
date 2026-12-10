@@ -1569,7 +1569,7 @@ public class RubyNumeric extends RubyObject {
 
     // MRI: macro POSFIXABLE, RB_POSFIXABLE
     public static boolean posFixable(double l) {
-        return l < RubyFixnum.MAX + 1;
+        return l < RubyFixnum.MAX + 1.0;
     }
 
     // MRI: macro NEGFIXABLE, RB_NEGFIXABLE
