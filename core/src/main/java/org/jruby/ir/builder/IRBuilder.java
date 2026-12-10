@@ -6,6 +6,7 @@ import org.jruby.EvalType;
 import org.jruby.ParseResult;
 import org.jruby.RubyInstanceConfig;
 import org.jruby.RubySymbol;
+import org.jruby.anno.CRuby;
 import org.jruby.ast.IterNode;
 import org.jruby.ast.StrNode;
 import org.jruby.ext.coverage.BranchTarget;
@@ -917,6 +918,15 @@ public abstract class IRBuilder<U, V, W, X, Y, Z> {
         addInstr(new LabelInstr(elseLabel));
         elseBlock.run();
         addInstr(new LabelInstr(endLabel));
+    }
+
+    // A &nil parameter: raise if a block was given.
+    @CRuby(value = "setup_parameters_complex", file = "vm_args.c", note = "accepts_no_block check")
+    protected void buildNoBlockCheck() {
+        Variable block = addResultInstr(new LoadImplicitClosureInstr(temp()));
+        Variable given = addResultInstr(new BlockGivenInstr(temp(), block));
+
+        if_not(given, fals(), () -> addRaiseError("ArgumentError", "no block accepted"));
     }
 
     protected void if_not(Operand testVariable, Operand testValue, VoidCodeBlock ifBlock) {

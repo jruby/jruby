@@ -1,2 +1,1 @@
 fails:The `it` parameter affects block parameters
-fails(Ruby 4.1: &nil block parameter not implemented, Feature #19979):Proc#parameters returns :noblock for &nil parameter

@@ -46,7 +46,9 @@ import org.jruby.anno.CRuby;
 import org.jruby.api.Create;
 import org.jruby.ast.ArgsNode;
 import org.jruby.ast.ArgumentNode;
+import org.jruby.ast.BlockArgNode;
 import org.jruby.ast.MultipleAsgnNode;
+import org.jruby.ast.NoBlockArgNode;
 import org.jruby.ast.Node;
 import org.jruby.ast.UnnamedRestArgNode;
 import org.jruby.ast.types.INameNode;
@@ -2652,7 +2654,12 @@ public class Helpers {
             }
             descs.add(new ArgumentDescriptor(type, argName));
         }
-        if (argsNode.getBlock() != null) descs.add(new ArgumentDescriptor(ArgumentType.block, argsNode.getBlock().getName()));
+        BlockArgNode block = argsNode.getBlock();
+        if (block instanceof NoBlockArgNode) {
+            descs.add(new ArgumentDescriptor(ArgumentType.noblock));
+        } else if (block != null) {
+            descs.add(new ArgumentDescriptor(ArgumentType.block, block.getName()));
+        }
 
         return descs.toArray(new ArgumentDescriptor[descs.size()]);
     }

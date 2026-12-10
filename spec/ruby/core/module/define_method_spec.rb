@@ -843,4 +843,15 @@ describe "Module#define_method when passed a block" do
       end.new.foo.should == [:first, :second]
     end
   end
+
+  ruby_version_is "4.1" do
+    it "raises ArgumentError when a block is given to a method with a &nil parameter" do
+      klass = Class.new do
+        eval "define_method(:foo) { |a, &nil| a }"
+      end
+
+      klass.new.foo(1).should == 1
+      -> { klass.new.foo(1) {} }.should.raise(ArgumentError, 'no block accepted')
+    end
+  end
 end

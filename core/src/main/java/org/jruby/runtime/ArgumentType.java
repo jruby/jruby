@@ -23,7 +23,8 @@ public enum ArgumentType {
     anonopt("opt", true),
     anonrest("rest", true),
     anonkeyrest("keyrest", true),
-    nokey("nokey", true);
+    nokey("nokey", true),
+    noblock("noblock", true);
 
     ArgumentType(String typeId, boolean anonymous) {
         this.typeId = typeId;
@@ -41,6 +42,7 @@ public enum ArgumentType {
             case 'r' -> rest;
             case 'q' -> req;
             case 'l' -> nokey;
+            case 'L' -> noblock;
             // These are sourced from DescriptorInfo because ArgumentType references Ruby.
             case DescriptorInfo.ANONREQ_CHAR -> anonreq;
             case DescriptorInfo.ANONOPT_CHAR -> anonopt;
@@ -61,6 +63,7 @@ public enum ArgumentType {
             case rest -> 'r';
             case req -> 'q';
             case nokey -> 'l';
+            case noblock -> 'L';
             case anonreq -> DescriptorInfo.ANONREQ_CHAR;
             case anonopt -> DescriptorInfo.ANONOPT_CHAR;
             case anonrest -> DescriptorInfo.ANONREST_CHAR;

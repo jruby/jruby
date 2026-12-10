@@ -4800,6 +4800,13 @@ f_block_arg     : blkarg_mark tIDENTIFIER {
                     /*% %*/
                     /*% ripper: blockarg!($2) %*/
                 }
+                | blkarg_mark keyword_nil {
+                    /*%%%*/
+                    $$ = new NoBlockArgNode(@2.start(), p.symbolID(LexingCommon.NIL));
+                    /*%
+                    $$ = p.dispatch("on_blockarg", p.symbolID(LexingCommon.NIL));
+                    %*/
+                }
                 | blkarg_mark {
                     $$ = p.arg_var(p.shadowing_lvar(ANON_BLOCK));
                     /*%%%*/

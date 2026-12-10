@@ -1778,8 +1778,6 @@ public class IRBuilderPrism extends IRBuilder<Node, DefNode, WhenNode, RescueNod
             addInstr(new ReceiveKeywordRestArgInstr(getNewLocalVariable(key, 0), keywords));
         }
 
-        receiveBlockArg(parameters.block);
-
         // FIXME: we calc signature earlier why do we do this again?  (for Prism and AST)
         int preCount = parameters.requireds.length;
         int optCount = parameters.optionals.length;
@@ -1789,6 +1787,9 @@ public class IRBuilderPrism extends IRBuilder<Node, DefNode, WhenNode, RescueNod
         int requiredCount = preCount + postCount;
 
         buildArity(hasRest, hasKeywords, keywords, optCount, keyRest, requiredCount);
+
+        // After the arity and keyword checks, so their errors win over &nil like in CRuby.
+        receiveBlockArg(parameters.block);
     }
 
     private void buildArity(boolean hasRest, boolean hasKeywords, Operand keywords, int optCount, int keyRest, int requiredCount) {
@@ -2102,6 +2103,12 @@ public class IRBuilderPrism extends IRBuilder<Node, DefNode, WhenNode, RescueNod
      *
      */
     protected void receiveBlockArg(Node node) {
+        if (node instanceof NoBlockParameterNode) {
+            addArgumentDescription(ArgumentType.noblock, null);
+            buildNoBlockCheck();
+            return;
+        }
+
         BlockParameterNode blockArg = (BlockParameterNode) node;
 
         // reify to Proc if we have a block arg

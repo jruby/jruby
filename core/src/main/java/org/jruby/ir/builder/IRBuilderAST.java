@@ -2082,7 +2082,10 @@ public class IRBuilderAST extends IRBuilder<Node, DefNode, WhenNode, RescueBodyN
     protected void receiveBlockArg(final ArgsNode argsNode) {
         // reify to Proc if we have a block arg
         BlockArgNode blockArg = argsNode.getBlock();
-        if (blockArg != null) {
+        if (blockArg instanceof NoBlockArgNode) {
+            if (scope instanceof IRMethod) addArgumentDescription(ArgumentType.noblock, null);
+            buildNoBlockCheck();
+        } else if (blockArg != null) {
             RubySymbol argName = blockArg.getName();
             Variable blockVar = argumentResult(argName);
             if (scope instanceof IRMethod) addArgumentDescription(ArgumentType.block, argName);

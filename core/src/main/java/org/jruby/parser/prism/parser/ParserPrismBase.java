@@ -176,7 +176,7 @@ public abstract class ParserPrismBase extends Parser {
                 encoding.getName(),
                 (runtime.getInstanceConfig().isFrozenStringLiteral() instanceof Boolean bool && bool),
                 commandLineFromConfig(runtime.getInstanceConfig(), type == MAIN || type == INLINE),
-                ParsingOptions.SyntaxVersion.V4_0,
+                ParsingOptions.SyntaxVersion.V4_1,
                 false,
                 true,
                 false,
