@@ -53,6 +53,8 @@ import org.jruby.runtime.builtin.IRubyObject;
 
 public class ProcMethod extends DynamicMethod implements PositionAware, IRMethodArgs {
     private final RubyProc proc;
+    // The block's code, or null for a proc with no Ruby code of its own
+    private final IRClosure closure;
 
     /**
      * Constructor for ProcMethod.
@@ -62,12 +64,12 @@ public class ProcMethod extends DynamicMethod implements PositionAware, IRMethod
         // FIXME: set up a call configuration for this
         super(implementationClass, visibility, name);
         this.proc = proc;
+        this.closure = IRBlockBody.closureOf(proc.getBlock());
     }
 
     public IRubyObject call(ThreadContext context, IRubyObject self, RubyModule klazz, String name, IRubyObject[] args, Block block) {
-        if (RubyInstanceConfig.FULL_TRACE_ENABLED) {
-            IRClosure scope = getClosure();
-            if (scope != null) return callTraced(context, scope, self, klazz, args, block);
+        if (RubyInstanceConfig.FULL_TRACE_ENABLED && closure != null) {
+            return callTraced(context, closure, self, klazz, args, block);
         }
 
         return callProc(context, self, klazz, args, block);
@@ -119,8 +121,9 @@ public class ProcMethod extends DynamicMethod implements PositionAware, IRMethod
             // A block that failed its positional arity check never started, so it fires no :return either
             boolean started = call.frame != null || !call.hooksAtEntry;
             // The block left without :b_return (return, break or an exception), or hooks were enabled during the call.
-            // TracePoint#enable(target:) expects :return on this line too (TracePoint.addProcMethodEvents).
-            if (started && !call.returned) call.trace(context, RubyEvent.RETURN, value, scope.getFile(), scope.getEndLine() + 1);
+            if (started && !call.returned) {
+                call.trace(context, RubyEvent.RETURN, value, scope.getFile(), traceReturnLine());
+            }
         }
     }
 
@@ -215,6 +218,26 @@ public class ProcMethod extends DynamicMethod implements PositionAware, IRMethod
      * @return the block's code, or null for a proc with no Ruby code of its own (Method#to_proc, Symbol#to_proc)
      */
     public IRClosure getClosure() {
-        return proc.getBlock().getBody() instanceof IRBlockBody body ? body.getScope() : null;
+        return closure;
+    }
+
+    /**
+     * The line of this method's :call, the first line of its block. Only for a block with Ruby code
+     * ({@link #getClosure()} is not null).
+     *
+     * @return the 1-based line (IR lines are 0-based)
+     */
+    public int traceCallLine() {
+        return closure.getLine() + 1;
+    }
+
+    /**
+     * The line of this method's :return when its block fires no :b_return, the last line of its block. Only for a
+     * block with Ruby code ({@link #getClosure()} is not null).
+     *
+     * @return the 1-based line (IR lines are 0-based)
+     */
+    public int traceReturnLine() {
+        return closure.getEndLine() + 1;
     }
 }
