@@ -11,6 +11,17 @@ describe "BigDecimal.limit" do
     BigDecimal.limit(old)
   end
 
+  it "converts the argument with #to_int" do
+    limit = mock("limit")
+    limit.should_receive(:to_int).and_return(3)
+
+    BigDecimalSpecs.with_limit(0) do
+      BigDecimal.limit(limit).should == 0
+      BigDecimal.limit.should == 3
+      (BigDecimal('0.8888') + BigDecimal('0')).should == BigDecimal('0.889')
+    end
+  end
+
   it "uses the global limit if no precision is specified" do
     BigDecimalSpecs.with_limit(0) do
       (BigDecimal('0.888') + BigDecimal('0')).should == BigDecimal('0.888')

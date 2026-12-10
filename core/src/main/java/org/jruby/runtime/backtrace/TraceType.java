@@ -560,7 +560,8 @@ public class TraceType {
             errorStream.catString("unhandled exception");
             if (highlight) errorStream.catString(RESET);
         } else {
-            String path = type.getName(context);
+            // like rb_decorate_message, which names rb_class_name(eclass), i.e. the class and not a singleton class
+            String path = type.getRealClass().getName(context);
 
             if (info.length() == 0) {
                 if (highlight) errorStream.catString(UNDERLINE);
@@ -674,7 +675,8 @@ public class TraceType {
         if (exception.getMetaClass() == runtime.getRuntimeError() && message.length() == 0) {
             message = "No current exception";
         }
-        String type = exception.getMetaClass().getName(context);
+        // the class and not a singleton class, as in printErrMessageToStream
+        String type = exception.getMetaClass().getRealClass().getName(context);
 
         errorStream.print(printBacktraceJRuby(runtime, exception.getBacktraceElements(), type, message, console));
     }

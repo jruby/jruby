@@ -201,6 +201,13 @@ describe "Signal.trap" do
       Signal.trap(:HUP, @saved_trap).should == "IGNORE"
     end
 
+    it "calls #to_str on the handler to convert it to a String" do
+      handler = mock("handler")
+      handler.should_receive(:to_str).and_return("IGNORE")
+      Signal.trap :HUP, handler
+      Signal.trap(:HUP, @saved_trap).should == "IGNORE"
+    end
+
     it "accepts long names as Strings" do
       Signal.trap "SIGHUP", @proc
       Signal.trap("SIGHUP", @saved_trap).should.equal?(@proc)

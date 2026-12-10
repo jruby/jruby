@@ -440,6 +440,8 @@ public class RubyRandomBase extends RubyObject {
 
     protected static IRubyObject bytesCommon(ThreadContext context, RubyRandom.RandomType random, IRubyObject arg) {
         int n = toInt(context, arg);
+        if (n < 0) throw argumentError(context, "negative string size (or size too big)");
+
         return context.runtime.newString(new ByteList(getBytes(random, n)));
     }
 

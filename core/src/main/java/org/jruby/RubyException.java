@@ -436,7 +436,8 @@ public class RubyException extends RubyObject {
      */
     @JRubyMethod(name = "inspect")
     public RubyString inspect(ThreadContext context) {
-        RubyClass klass = getMetaClass();
+        // like exc_inspect, which names rb_class_name(CLASS_OF(exc)), i.e. the class and not a singleton class
+        RubyClass klass = getMetaClass().getRealClass();
 
         RubyString exc = asString();
         if (exc.size() == 0) {

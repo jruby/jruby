@@ -1804,6 +1804,14 @@ modes.each do |mode|
       run('ary = []; 2.times { java.util.ArrayList.new([1]).forEach { |e| ary << e } }; ary') {|ary| ary.should == [1, 1]}
     end
 
+    # See jruby/jruby#10175, test must loop to hit optimized dispatch
+    it "converts a ByteList returned from Java to a String with the same bytes" do
+      run('bl = "äöü".to_java("org.jruby.util.ByteList"); 3.times.map { bl.shallowDup }') do |strs|
+        expect(strs).to eq(["äöü"] * 3)
+        expect(strs.map(&:bytesize)).to eq([6, 6, 6])
+      end
+    end
+
     it "calls struct field methods" do
       run('StructTest1 = Struct.new(:foo); st1 = StructTest1.new; st1.foo = 1; st1.foo') {|x| expect(x).to eq(1)}
       run('StructTest2 = Struct.new(:foo); class StructTest2; def do_foo; self.foo = 1; foo; end; end; StructTest2.new.do_foo') {|x| expect(x).to eq(1)}

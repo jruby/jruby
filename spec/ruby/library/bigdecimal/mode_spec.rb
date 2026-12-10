@@ -33,4 +33,14 @@ describe "BigDecimal.mode" do
     -> { BigDecimal("1E11111111111111111111") }.should.raise(FloatDomainError)
     -> { (BigDecimal("1E1000000000000000000")**10) }.should.raise(FloatDomainError)
   end
+
+  it "converts the mode argument with #to_int" do
+    mode = mock("mode")
+    mode.should_receive(:to_int).and_return(BigDecimal::ROUND_MODE)
+
+    BigDecimal.save_rounding_mode do
+      BigDecimal.mode(mode, BigDecimal::ROUND_DOWN).should == BigDecimal::ROUND_DOWN
+      BigDecimal.mode(BigDecimal::ROUND_MODE).should == BigDecimal::ROUND_DOWN
+    end
+  end
 end

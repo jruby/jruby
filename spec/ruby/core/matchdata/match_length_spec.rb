@@ -13,6 +13,13 @@ describe "MatchData#match_length" do
     md.match_length(4).should == 1
   end
 
+  it "converts the argument with #to_int" do
+    md = /(.)(.)(\d+)(\d)/.match("THX1138.")
+    index = mock("index")
+    index.should_receive(:to_int).and_return(3)
+    md.match_length(index).should == 3
+  end
+
   it "returns nil on non-matching index matches" do
     md = /\d+(\w)?/.match("THX1138.")
     md.match_length(1).should == nil

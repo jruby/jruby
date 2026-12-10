@@ -7,6 +7,12 @@ describe "Data#to_s" do
     a.to_s.should == '#<data DataSpecs::Measure amount=42, unit="km">'
   end
 
+  it "returns a string representation with the class name when the object has a singleton class" do
+    a = DataSpecs::Measure.new(42, "km")
+    a.singleton_class
+    a.to_s.should == '#<data DataSpecs::Measure amount=42, unit="km">'
+  end
+
   it "returns a string representation without the class name for anonymous structs" do
     Data.define(:a).new("").to_s.should == '#<data a="">'
   end

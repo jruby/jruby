@@ -6,6 +6,16 @@ describe "Enumerator::Product#size" do
     product.size.should == 24 # 2 * 3 * 4
   end
 
+  ruby_version_is "3.4" do
+    it "returns 0 if any enumerable reports its size as 0, even after one with an infinite or nil size" do
+      enum = Object.new
+      def enum.size; nil; end
+
+      Enumerator::Product.new((1..).each, []).size.should == 0
+      Enumerator::Product.new(enum, []).size.should == 0
+    end
+  end
+
   it "returns nil if any enumerable reports its size as nil" do
     enum = Object.new
     def enum.size; nil; end

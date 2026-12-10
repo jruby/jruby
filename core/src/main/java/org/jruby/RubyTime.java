@@ -1560,9 +1560,8 @@ public class RubyTime extends RubyObject {
         if (arg2.isNil() && (arg3 == null || arg3.isNil())) {
             RubyTime time = at1(context, recv, arg1);
 
-            time = time.gmtime(context);
-
-            if (!zone.isNil()) time = timeZoneLocal(context, zone, time);
+            // in: nil is the default, so it behaves like Time.at(arg1)
+            if (!zone.isNil()) time = timeZoneLocal(context, zone, time.gmtime(context));
 
             return time;
         }
@@ -1784,15 +1783,16 @@ public class RubyTime extends RubyObject {
         // FIXME: At some point UTC started returning "UTC" for #zone.  This is a form-fit and
         // we need to resolve how we store info about zone and joda time vs how MRI stores the
         // same info.
-        if (dtz != null) {
-            if (!(zone instanceof RubyString &&
-                    (zone.asJavaString().equals("Z") ||
-                            zone.asJavaString().equals("UTC") ||
-                            zone.asJavaString().equals("-00:00")))) {
-                this.setIsTzRelative(true);
-            }
-        }
+        if (dtz != null && !isUTCZoneString(zone, dtz)) this.setIsTzRelative(true);
         return dtz;
+    }
+
+    // "Z", "UTC" and a negative zero offset ("-00", "-0000", "-00:00", ...) mean UTC, "+00:00" does not
+    private static boolean isUTCZoneString(IRubyObject zone, DateTimeZone dtz) {
+        if (!(zone instanceof RubyString)) return false;
+
+        String str = zone.asJavaString();
+        return str.equals("Z") || str.equals("UTC") || (str.startsWith("-") && dtz == DateTimeZone.UTC);
     }
 
     @JRubyMethod(name = "initialize", optional = 8, checkArity = false, visibility = PRIVATE, keywords = true)
@@ -1900,8 +1900,10 @@ public class RubyTime extends RubyObject {
         if (maybeZoneObj) {
             if (zoneTimeLocal(context, zone, this)) return this;
 
-            dtz = getTimeZoneFromUtcOffset(context, zone);
+            // MRI: time_init_vtm uses an object that is not a timezone as a UTC offset (utc_offset_arg)
+            dtz = handleUTCDateTimeZone(context, zone);
             if (dtz != null) {
+                this.zone = null;
                 dt = dt.withZoneRetainFields(dtz);
             } else {
                 if ((zone = findTimezone(context, zone)) == null) throw invalidUTCOffset(context);

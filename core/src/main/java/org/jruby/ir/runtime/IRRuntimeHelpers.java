@@ -1259,6 +1259,8 @@ public class IRRuntimeHelpers {
         }
         hash.modify();
 
+        if (explicitKwarg.isNil()) return hash;
+
         RubyHash otherHash = explicitKwarg.convertToHash();
 
         // If all the kwargs are empty let's discard them
