@@ -1473,12 +1473,7 @@ public class IRRuntimeHelpers {
         return argIndex < argsLength ? args[argIndex] : context.nil;
     }
 
-    @JIT
-    public static IRubyObject receiveKeywordArg(ThreadContext context, IRubyObject keywords, String id) {
-        return receiveKeywordArg(keywords, asSymbol(context, id));
-    }
-
-    @Interp
+    @Interp @JIT
     public static IRubyObject receiveKeywordArg(IRubyObject keywords, RubySymbol key) {
         if (keywords == UNDEFINED) return UNDEFINED;
 
