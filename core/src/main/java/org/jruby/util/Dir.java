@@ -63,6 +63,8 @@ public class Dir {
     public final static int FNM_CASEFOLD = 0x08;
 
     public final static int FNM_GLOB_SKIPDOT = 0x80;
+    // Internal: Dir.glob was given a non-empty base: directory.
+    public final static int FNM_GLOB_BASE = 0x40000000;
 
     public final static int FNM_SYSCASE = CASEFOLD_FILESYSTEM ? FNM_CASEFOLD : 0;
 
@@ -855,6 +857,13 @@ public class Dir {
                             int nextEndIndex = indexOfSlash == -1 ? end : indexOfSlash;
                             magic = extract_path(path, nextStartIndex, nextEndIndex);
                         } while (Arrays.equals(magic, DOUBLE_STAR) && indexOfSlash != -1);
+
+                        // CRuby matches the base: directory itself as "/" (its path relative to the base is empty).
+                        if (indexOfSlash == -1 && magic.length == 0 && base.length == 0 &&
+                                (flags & FNM_GLOB_BASE) != 0) {
+                            status = func.call(SLASH, 0, 1, enc, arg);
+                            if (status != 0) break;
+                        }
 
                         int remainingPathStartIndex = Arrays.equals(magic, DOUBLE_STAR) ? nextStartIndex : nextStartIndex - 1;
                         remainingPathStartIndex = base.length > 0 ? remainingPathStartIndex : remainingPathStartIndex + 1;
