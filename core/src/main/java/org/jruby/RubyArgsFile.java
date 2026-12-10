@@ -363,17 +363,20 @@ public class RubyArgsFile extends RubyObject {
 
     @JRubyMethod
     public static IRubyObject set_encoding(ThreadContext context, IRubyObject recv, IRubyObject encoding) {
-        return getCurrentDataFile(context, "no stream to set encoding").set_encoding(context, encoding);
+        getCurrentDataFile(context, "no stream to set encoding").set_encoding(context, encoding);
+        return recv;
     }
 
     @JRubyMethod
     public static IRubyObject set_encoding(ThreadContext context, IRubyObject recv, IRubyObject encoding, IRubyObject internalEncoding) {
-        return getCurrentDataFile(context, "no stream to set encoding").set_encoding(context, encoding, internalEncoding);
+        getCurrentDataFile(context, "no stream to set encoding").set_encoding(context, encoding, internalEncoding);
+        return recv;
     }
 
     @JRubyMethod
     public static IRubyObject set_encoding(ThreadContext context, IRubyObject recv, IRubyObject encoding, IRubyObject internalEncoding, IRubyObject options) {
-        return getCurrentDataFile(context, "no stream to set encoding").set_encoding(context, encoding, internalEncoding, options);
+        getCurrentDataFile(context, "no stream to set encoding").set_encoding(context, encoding, internalEncoding, options);
+        return recv;
     }
 
     @JRubyMethod

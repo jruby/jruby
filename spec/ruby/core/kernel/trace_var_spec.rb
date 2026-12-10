@@ -46,6 +46,15 @@ describe "Kernel#trace_var" do
     $Kernel_trace_var_extra.should == true
   end
 
+  it "calls the most recently added command first" do
+    captured = []
+    trace_var :$Kernel_trace_var_global, proc { captured << :first }
+    trace_var :$Kernel_trace_var_global, proc { captured << :second }
+
+    $Kernel_trace_var_global = 'foo'
+    captured.should == [:second, :first]
+  end
+
   it "raises ArgumentError if no block or proc is provided" do
     -> do
       trace_var :$Kernel_trace_var_global

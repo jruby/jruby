@@ -105,6 +105,10 @@ describe "Hash#transform_keys!" do
     @hash.should == { b: 1, c: 2, d: 4 }
   end
 
+  it "returns the value given to break if we break from the block" do
+    @hash.transform_keys! { |k| break :stopped if k == :c; k.succ }.should == :stopped
+  end
+
   it "keeps later pair if new keys conflict" do
     @hash.transform_keys! { |_| :a }.should == { a: 4 }
   end
@@ -121,6 +125,11 @@ describe "Hash#transform_keys!" do
   it "allows a hash argument" do
     @hash.transform_keys!({ a: :A, b: :B, c: :C, d: :D })
     @hash.should == { A: 1, B: 2, C: 3, D: 4 }
+  end
+
+  it "returns the value given to break if we break from the block given with a hash argument" do
+    @hash.transform_keys!({ a: :A }) { |k| break :stopped if k == :c; k.succ }.should == :stopped
+    @hash.should == { A: 1, c: 2, d: 4 }
   end
 
   describe "on frozen instance" do
