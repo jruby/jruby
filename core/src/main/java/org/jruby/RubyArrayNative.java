@@ -2063,7 +2063,8 @@ public class RubyArrayNative<T extends IRubyObject> extends RubyArray<T> {
 
     public IRubyObject fill(ThreadContext context, IRubyObject arg, Block block) {
         if (!block.isGiven()) return fillCommon(context, 0, realLength, arg);
-        if (arg instanceof RubyRange range) {
+        RubyRange range = checkRange(context, arg);
+        if (range != null) {
             int[] beglen = range.begLenInt(context, realLength, 1);
             return fillCommon(context, beglen[0], beglen[1], block);
         }
@@ -2076,13 +2077,25 @@ public class RubyArrayNative<T extends IRubyObject> extends RubyArray<T> {
         if (block.isGiven()) {
             int beg = fillBegin(context, arg1);
             return fillCommon(context, beg, fillLen(context, beg, arg2), block);
-        } else if (arg2 instanceof RubyRange range) {
+        }
+
+        RubyRange range = checkRange(context, arg2);
+        if (range != null) {
             int[] beglen = range.begLenInt(context, realLength, 1);
             return fillCommon(context, beglen[0], beglen[1], arg1);
         } else {
             int beg = fillBegin(context, arg2);
             return fillCommon(context, beg, fillLen(context, beg, null), arg1);
         }
+    }
+
+    // MRI: rb_range_beg_len also accepts an object responding to begin, end and exclude_end?
+    private RubyRange checkRange(ThreadContext context, IRubyObject arg) {
+        if (arg instanceof RubyRange range) return range;
+        if (arg instanceof RubyFixnum) return null;
+
+        RubyRange.RangeLike like = RubyRange.rangeValues(context, arg);
+        return like == null ? null : RubyRange.newRange(context, like.begin, like.end, like.excl);
     }
 
     public IRubyObject fill(ThreadContext context, IRubyObject arg1, IRubyObject arg2, IRubyObject arg3, Block block) {
@@ -2871,7 +2884,8 @@ public class RubyArrayNative<T extends IRubyObject> extends RubyArray<T> {
     public IRubyObject slice_bang(ThreadContext context, IRubyObject arg0) {
         modifyCheck(context);
 
-        if (arg0 instanceof RubyRange range) {
+        RubyRange range = checkRange(context, arg0);
+        if (range != null) {
             if (!range.checkBegin(context, realLength)) return context.nil;
 
             int pos = checkInt(context, range.begLen0(context, realLength));

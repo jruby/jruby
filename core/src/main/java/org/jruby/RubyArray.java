@@ -819,6 +819,15 @@ public abstract class RubyArray<T extends IRubyObject> extends RubyObject implem
     @JRubyMethod
     public abstract IRubyObject fill(ThreadContext context, IRubyObject arg1, IRubyObject arg2, Block block);
 
+    // MRI: rb_range_beg_len also accepts an object responding to begin, end and exclude_end?
+    private RubyRange checkRange(ThreadContext context, IRubyObject arg) {
+        if (arg instanceof RubyRange range) return range;
+        if (arg instanceof RubyFixnum) return null;
+
+        RubyRange.RangeLike like = RubyRange.rangeValues(context, arg);
+        return like == null ? null : RubyRange.newRange(context, like.begin, like.end, like.excl);
+    }
+
     @JRubyMethod
     public abstract IRubyObject fill(ThreadContext context, IRubyObject arg1, IRubyObject arg2, IRubyObject arg3, Block block);
 

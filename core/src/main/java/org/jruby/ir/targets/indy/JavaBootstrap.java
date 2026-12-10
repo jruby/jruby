@@ -185,6 +185,13 @@ public class JavaBootstrap {
                         findStatic(JavaBootstrap.class, "booleanOrNil", methodType(IRubyObject.class, Ruby.class, Boolean.class)),
                         0,
                         runtime);
+            } else if (nativeReturn == ByteList.class) {
+                // bytelist, produce a String or nil (must come before CharSequence)
+                nativeTarget = explicitCastArguments(nativeTarget, methodType(ByteList.class, convertedParams));
+                returnFilter = insertArguments(
+                        findStatic(JavaBootstrap.class, "stringOrNil", methodType(IRubyObject.class, Ruby.class, ByteList.class)),
+                        0,
+                        runtime);
             } else if (CharSequence.class.isAssignableFrom(nativeReturn)) {
                 // character sequence, produce a String or nil
                 nativeTarget = explicitCastArguments(nativeTarget, methodType(CharSequence.class, convertedParams));
@@ -195,13 +202,6 @@ public class JavaBootstrap {
             } else if (nativeReturn == void.class) {
                 // void return, produce nil
                 returnFilter = constant(IRubyObject.class, runtime.getNil());
-            } else if (nativeReturn == ByteList.class) {
-                // bytelist, produce a String or nil
-                nativeTarget = explicitCastArguments(nativeTarget, methodType(ByteList.class, convertedParams));
-                returnFilter = insertArguments(
-                        findStatic(JavaBootstrap.class, "stringOrNil", methodType(IRubyObject.class, Ruby.class, ByteList.class)),
-                        0,
-                        runtime);
             } else if (nativeReturn == BigInteger.class) {
                 // bytelist, produce a String or nil
                 nativeTarget = explicitCastArguments(nativeTarget, methodType(BigInteger.class, convertedParams));

@@ -49,7 +49,7 @@ public class POSIXProcess extends Process {
             Ruby runtime = this.runtime;
             ThreadContext context = runtime.getCurrentContext();
 
-            context.blockingThreadPoll();
+            ThreadContext.blockingThreadPoll(context);
 
             retry: while (true) {
                 stat_loc[0] = 0;
@@ -59,7 +59,7 @@ public class POSIXProcess extends Process {
                     Errno errno = Errno.valueOf(runtime.getPosix().errno());
                     switch (errno) {
                         case EINTR:
-                            context.pollThreadEvents();
+                            ThreadContext.pollThreadEvents(context);
                             continue retry;
                         case ECHILD:
                             return -1;

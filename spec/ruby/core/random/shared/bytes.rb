@@ -7,6 +7,12 @@ describe :random_bytes, shared: true do
     @object.send(@method, 15).length.should == 15
   end
 
+  it "raises an ArgumentError on a negative size" do
+    -> {
+      @object.send(@method, -1)
+    }.should raise_error(ArgumentError)
+  end
+
   it "returns a binary String" do
     @object.send(@method, 15).encoding.should == Encoding::BINARY
   end

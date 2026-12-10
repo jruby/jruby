@@ -120,7 +120,7 @@ public class RubyRunnable implements ThreadedRunnable {
                 rubyThread.cleanTerminate(result);
             } catch (MainExitException mee) {
                 // Someone called exit!, so we need to kill the main thread
-                runtime.getThreadService().getMainThread().kill();
+                runtime.getThreadService().getMainThread().kill(context);
             } catch (IRBreakJump irbj) {
                 rubyThread.exceptionRaised(Helpers.newLocalJumpErrorForBreak(runtime, irbj.breakValue));
             } catch (Throwable t) {

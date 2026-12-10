@@ -29,6 +29,13 @@ describe "Socket.sockaddr_in" do
     Socket.unpack_sockaddr_in(sockaddr_in).should == [80, '127.0.0.1']
   end
 
+  it 'converts a port that is not an Integer with #to_str' do
+    port = mock('port')
+    port.should_receive(:to_str).and_return('80')
+    sockaddr_in = Socket.sockaddr_in(port, '127.0.0.1')
+    Socket.unpack_sockaddr_in(sockaddr_in).should == [80, '127.0.0.1']
+  end
+
   describe 'using an IPv4 address' do
     it 'returns a String of 16 bytes' do
       str = Socket.sockaddr_in(80, '127.0.0.1')

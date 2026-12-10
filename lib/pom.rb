@@ -50,7 +50,7 @@ default_gems = [
   ['ipaddr', '1.3.1'],
   ['jar-dependencies', '0.6.2'],
   ['jruby-readline', '1.3.7'],
-  ['jruby-openssl', '0.19.5'],
+  ['jruby-openssl', '0.19.6'],
   ['json', '2.21.2'],
   ['net-http', '0.10.0'],
   ['net-protocol', '0.4.0'],

@@ -1,6 +1,5 @@
 exclude :test_atime, "needs investigation"
 exclude :test_basename_encoding, "needs investigation"
-exclude :test_closed_io_identical_p, "needs investigation"
 exclude :test_dirname, "work in progress"
 exclude :test_expand_path_home_dir_string, "needs investigation"
 exclude :test_expand_path_memsize, "uses ObjectSpace.memsize_of"

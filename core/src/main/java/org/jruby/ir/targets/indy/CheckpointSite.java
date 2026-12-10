@@ -71,7 +71,7 @@ public class CheckpointSite extends MutableCallSite {
         this.setTarget(target);
 
         // poll for events once since we've ended up back in fallback
-        context.pollThreadEvents();
+        ThreadContext.pollThreadEvents(context);
     }
 
     /**
@@ -80,6 +80,6 @@ public class CheckpointSite extends MutableCallSite {
      * @param context the current context
      */
     public void pollFallback(ThreadContext context) {
-        context.callThreadPoll();
+        ThreadContext.callThreadPoll(context);
     }
 }

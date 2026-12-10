@@ -4410,7 +4410,7 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
                 if (!excl && c == e) break;
                 c++;
                 if (excl && c == e) break;
-                context.pollThreadEvents();
+                ThreadContext.pollThreadEvents(context);
             }
             return this;
         } else if (isAscii && ASCII.isDigit(value.getUnsafeBytes()[value.getBegin()]) && ASCII.isDigit(end.value.getUnsafeBytes()[end.value.getBegin()])) {
@@ -4421,7 +4421,7 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
             while (s < send) {
                 if (!ASCII.isDigit(bytes[s] & 0xff)) return uptoCommonNoDigits(context, end, excl, block, asSymbol);
                 s++;
-                context.pollThreadEvents();
+                ThreadContext.pollThreadEvents(context);
             }
             s = end.value.getBegin();
             send = s + end.value.getRealSize();
@@ -4430,7 +4430,7 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
             while (s < send) {
                 if (!ASCII.isDigit(bytes[s] & 0xff)) return uptoCommonNoDigits(context, end, excl, block, asSymbol);
                 s++;
-                context.pollThreadEvents();
+                ThreadContext.pollThreadEvents(context);
             }
 
             IRubyObject b = stringToInum(10);
@@ -4450,7 +4450,7 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
                     RubyString str = RubyString.newStringNoCopy(context.runtime, to, USASCIIEncoding.INSTANCE, CR_7BIT);
                     block.yield(context, asSymbol ? asSymbol(context, str.toString()) : str);
                     bl++;
-                    context.pollThreadEvents();
+                    ThreadContext.pollThreadEvents(context);
                 }
             } else {
                 StringSites sites = sites(context);
@@ -4463,7 +4463,7 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
                     RubyString str = RubyString.newStringNoCopy(context.runtime, to, USASCIIEncoding.INSTANCE, CR_7BIT);
                     block.yield(context, asSymbol ? asSymbol(context, str.toString()) : str);
                     b = sites.succ.call(context, b, b);
-                    context.pollThreadEvents();
+                    ThreadContext.pollThreadEvents(context);
                 }
             }
             return this;
@@ -4488,7 +4488,7 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
             current = next.convertToString();
             if (excl && current.op_equal(context, end).isTrue()) break;
             if (current.getByteList().length() > end.getByteList().length() || current.getByteList().isEmpty()) break;
-            context.pollThreadEvents();
+            ThreadContext.pollThreadEvents(context);
         }
         return this;
     }
@@ -4515,7 +4515,7 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
                     current = RubyString.newStringNoCopy(context.runtime, to, USASCIIEncoding.INSTANCE, CR_7BIT);
                     block.yield(context, current);
                     bl++;
-                    context.pollThreadEvents();
+                    ThreadContext.pollThreadEvents(context);
                 }
 
                 argsArr.eltSetOk(1, asFixnum(context, bl));
@@ -4531,7 +4531,7 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
             if (next == null) break;
             current = next.convertToString();
             if (current.getByteList().isEmpty()) break;
-            context.pollThreadEvents();
+            ThreadContext.pollThreadEvents(context);
         }
 
         return this;
@@ -5347,6 +5347,13 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
         }
 
         return super.singletonClass(context);
+    }
+
+    // A deduplicated String can't have a singleton class, so instance_eval and instance_exec run under the dummy
+    // class, as they do for an Integer. Defining a method there still raises "can't define singleton" (#8638).
+    @Override
+    protected RubyModule getInstanceEvalClass(ThreadContext context) {
+        return this instanceof FString ? context.runtime.getDummy() : super.getInstanceEvalClass(context);
     }
 
     // MRI: get_pat_quoted (scan error checking portion)

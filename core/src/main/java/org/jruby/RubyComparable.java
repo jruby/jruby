@@ -45,6 +45,7 @@ import org.jruby.runtime.builtin.IRubyObject;
 import static org.jruby.api.Convert.*;
 import static org.jruby.api.Define.defineModule;
 import static org.jruby.api.Error.argumentError;
+import static org.jruby.api.Error.typeError;
 
 /** Implementation of the Comparable module.
  *
@@ -197,11 +198,12 @@ public class RubyComparable {
 
     @JRubyMethod(name = "clamp")
     public static IRubyObject clamp(ThreadContext context, IRubyObject recv, IRubyObject arg) {
-        var range = castAsRange(context, arg);
-        var min = range.begin(context);
-        var max = range.end(context);
+        var range = RubyRange.rangeValues(context, arg);
+        if (range == null) throw typeError(context, arg, "Range");
+        var min = range.begin;
+        var max = range.end;
 
-        if (!max.isNil() && range.isExcludeEnd()) throw argumentError(context, "cannot clamp with an exclusive range");
+        if (!max.isNil() && range.excl) throw argumentError(context, "cannot clamp with an exclusive range");
 
         return clamp(context, recv, min, max);
     }

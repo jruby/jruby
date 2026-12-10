@@ -111,7 +111,7 @@ public class SunSignalFacade implements SignalFacade {
                 } catch(Exception ignored) {}
                 context.setErrorInfo(oldExc); // Restore $!
             } catch (MainExitException mee) {
-                runtime.getThreadService().getMainThread().kill();
+                runtime.getThreadService().getMainThread().kill(context);
             }
         }
     }

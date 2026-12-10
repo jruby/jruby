@@ -52,6 +52,18 @@ describe "BigDecimal#to_s" do
     BigDecimal("1.2345").to_s('0F').should == "1.2345"
   end
 
+  it "converts a non-String argument with #to_int" do
+    groups = mock("groups")
+    groups.should_receive(:to_int).and_return(3)
+
+    BigDecimal("3.14159").to_s(groups).should == "0.314 159e1"
+  end
+
+  it "raises ArgumentError if the number of digits is not positive" do
+    -> { BigDecimal("3.14159").to_s(0) }.should raise_error(ArgumentError, "argument must be positive")
+    -> { BigDecimal("3.14159").to_s(-1) }.should raise_error(ArgumentError, "argument must be positive")
+  end
+
   it "inserts a space every n chars to integer part, if integer n is supplied" do
     BigDecimal('1000010').to_s('5F').should == "10 00010.0"
   end

@@ -6,6 +6,8 @@ import java.nio.ByteBuffer;
 import java.nio.channels.Channel;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
+import java.nio.channels.NonReadableChannelException;
+import java.nio.channels.NonWritableChannelException;
 import java.nio.channels.ReadableByteChannel;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.channels.SelectableChannel;
@@ -215,10 +217,18 @@ public class OpenFile implements Finalizable {
 
     public void setFD(ChannelFD fd) {
         this.fd = fd;
+        updateBlockingFromFD(fd);
     }
 
     public void setChannel(Channel fd) {
         this.fd = new ChannelFD(fd, runtime.getPosix(), runtime.getFilenoUtil());
+        updateBlockingFromFD(this.fd);
+    }
+
+    private void updateBlockingFromFD(ChannelFD fd) {
+        if (fd != null && fd.chSelect != null) {
+            this.nonblock = !fd.chSelect.isBlocking();
+        }
     }
 
     public int getMode() {
@@ -1506,45 +1516,44 @@ public class OpenFile implements Finalizable {
         }
     };
 
+    // Like pread(2): returns the bytes read, 0 at end of file, or -errno on failure. Callers decide whether to raise.
     public static final RubyThread.ReadWrite<ChannelFD> PREAD_TASK = new RubyThread.ReadWrite<ChannelFD>() {
         @Override
         public int run(ThreadContext context, ChannelFD fd, ByteBuffer bytes, int from, int length) throws InterruptedException {
             Ruby runtime = context.runtime;
 
-            int read = 0;
-
             try {
                 if (fd.chFile != null) {
-                    read = fd.chFile.read(bytes, from);
-
-                    if (read == -1) {
-                        throw runtime.newEOFError();
-                    }
+                    return Math.max(fd.chFile.read(bytes, from), 0);
                 } else if (fd.chNative != null) {
-                    read = (int) runtime.getPosix().pread(fd.chNative.getFD(), bytes, length, from);
+                    int read = (int) runtime.getPosix().pread(fd.chNative.getFD(), bytes, length, from);
 
-                    if (read == 0) {
-                        throw runtime.newEOFError();
-                    } else if (read == -1) {
-                        throw runtime.newErrnoFromInt(runtime.getPosix().errno());
-                    }
+                    return read == -1 ? -runtime.getPosix().errno() : read;
                 } else if (fd.chSeek != null) {
                     // Note this is no longer an atomic operation, but seekable channels do not provide a pread
-                    if (from >= fd.chSeek.size()) {
-                        throw runtime.newEOFError();
-                    }
+                    if (from >= fd.chSeek.size()) return 0;
+
                     long oldPos = fd.chSeek.position();
                     fd.chSeek.position(from);
-                    read = fd.chSeek.read(bytes);
+                    int read = fd.chSeek.read(bytes);
                     fd.chSeek.position(oldPos);
+
+                    return Math.max(read, 0);
                 } else if (fd.chRead != null) {
-                    read = fd.chRead.read(bytes);
+                    // Pipes and sockets have no position to read from.
+                    return -Errno.ESPIPE.intValue();
                 } else {
                     throw runtime.newIOError("not opened for reading");
                 }
-
-                return read;
+            } catch (IllegalArgumentException iae) {
+                // A negative position.
+                return -Errno.EINVAL.intValue();
+            } catch (NonReadableChannelException nrce) {
+                return -Errno.EBADF.intValue();
             } catch (IOException ioe) {
+                Errno errno = Helpers.errnoFromException(ioe);
+                if (errno != null) return -errno.intValue();
+
                 throw Helpers.newIOErrorFromException(runtime, ioe);
             }
         }
@@ -1556,26 +1565,36 @@ public class OpenFile implements Finalizable {
         }
     };
 
+    // Like pwrite(2): returns the bytes written or -errno on failure. Callers decide whether to raise.
     public static final RubyThread.ReadWrite<ChannelFD> PWRITE_TASK = new RubyThread.ReadWrite<ChannelFD>() {
         @Override
         public int run(ThreadContext context, ChannelFD fd, ByteBuffer bytes, int from, int length) throws InterruptedException {
             Ruby runtime = context.runtime;
-            int written = 0;
 
             try {
                 if (fd.chFile != null) {
-                    written = fd.chFile.write(bytes, from);
+                    return fd.chFile.write(bytes, from);
                 } else if (fd.chNative != null) {
-                    written = (int) runtime.getPosix().pwrite(fd.chNative.getFD(), bytes, length, from);
+                    int written = (int) runtime.getPosix().pwrite(fd.chNative.getFD(), bytes, length, from);
+
+                    return written == -1 ? -runtime.getPosix().errno() : written;
                 } else if (fd.chWrite != null) {
-                    written = fd.chWrite.write(bytes);
+                    // Pipes and sockets have no position to write at.
+                    return -Errno.ESPIPE.intValue();
                 } else {
                     throw runtime.newIOError("not opened for writing");
                 }
+            } catch (IllegalArgumentException iae) {
+                // A negative position.
+                return -Errno.EINVAL.intValue();
+            } catch (NonWritableChannelException nwce) {
+                return -Errno.EBADF.intValue();
             } catch (IOException ioe) {
+                Errno errno = Helpers.errnoFromException(ioe);
+                if (errno != null) return -errno.intValue();
+
                 throw Helpers.newIOErrorFromException(runtime, ioe);
             }
-            return written;
         }
 
         @Override
@@ -1669,7 +1688,9 @@ public class OpenFile implements Finalizable {
 
         // proceed to builtin pread logic
         try {
-            return context.getThread().executeReadWrite(context, fd, buffer, from, length, PREAD_TASK);
+            int read = context.getThread().executeReadWrite(context, fd, buffer, from, length, PREAD_TASK);
+
+            return fptr.taskResult(read);
         } catch (InterruptedException ie) {
             throw context.runtime.newConcurrencyError("IO operation interrupted");
         }
@@ -1688,14 +1709,14 @@ public class OpenFile implements Finalizable {
             }
         }
 
-        // proceed to builtin pread logic
-        int written;
+        // proceed to builtin pwrite logic
         try {
-            written = context.getThread().executeReadWrite(context, fd, buffer, from, length, PWRITE_TASK);
+            int written = context.getThread().executeReadWrite(context, fd, buffer, from, length, PWRITE_TASK);
+
+            return fptr.taskResult(written);
         } catch (InterruptedException ie) {
             throw context.runtime.newConcurrencyError("IO operation interrupted");
         }
-        return written;
     }
 
     private static void selectForRead(ThreadContext context, OpenFile fptr, ChannelFD fd) {
@@ -1712,7 +1733,7 @@ public class OpenFile implements Finalizable {
 
                 // keep selecting for read until ready, polling each time we wake up
                 while (!context.getThread().select(fd.chSelect, fptr, SelectionKey.OP_READ)) {
-                    context.pollThreadEvents();
+                    ThreadContext.pollThreadEvents(context);
                 }
             }
         } finally {
@@ -2562,7 +2583,7 @@ public class OpenFile implements Finalizable {
         int n, r, offset = 0;
 
         /* don't write anything if current thread has a pending interrupt. */
-        context.blockingThreadPoll();
+        ThreadContext.blockingThreadPoll(context);
 
         boolean locked = lock();
         try {
@@ -2937,6 +2958,14 @@ public class OpenFile implements Finalizable {
 
     public void errno(Errno newErrno) {
         posix.setErrno(newErrno);
+    }
+
+    // Turns a -errno task result into -1 with errno set, as the system calls report errors.
+    private int taskResult(int result) {
+        if (result >= 0) return result;
+
+        errno(Errno.valueOf(-result));
+        return -1;
     }
 
     public static int cloexecDup2(PosixShim posix, ChannelFD oldfd, ChannelFD newfd) {

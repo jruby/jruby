@@ -18,6 +18,16 @@ describe "Exception#detailed_message" do
     Class.new(RuntimeError).new("message").detailed_message.should == "message"
   end
 
+  it "returns decorated message with the class name and not the singleton class when the exception has a singleton class" do
+    exception = RuntimeError.new("new error")
+    exception.singleton_class
+    exception.detailed_message.should == "new error (RuntimeError)"
+
+    exception = StandardError.new("")
+    exception.singleton_class
+    exception.detailed_message.should == "StandardError"
+  end
+
   it "returns 'unhandled exception' for an instance of RuntimeError with empty message" do
     RuntimeError.new("").detailed_message.should == "unhandled exception"
   end

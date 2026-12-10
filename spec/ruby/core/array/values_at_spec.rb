@@ -42,6 +42,15 @@ describe "Array#values_at" do
       ary = [1, 2, 3, 4, 5]
       ary.values_at(from .. to, from ... to, to .. from).should == [2, 3, 4, 2, 3]
     end
+
+    it "accepts an object that responds to #begin, #end and #exclude_end?" do
+      range = mock("range")
+      range.should_receive(:begin).and_return(1)
+      range.should_receive(:end).and_return(2)
+      range.should_receive(:exclude_end?).and_return(false)
+
+      [1, 2, 3, 4, 5].values_at(range).should == [2, 3]
+    end
   end
 
   describe "when passed a range" do

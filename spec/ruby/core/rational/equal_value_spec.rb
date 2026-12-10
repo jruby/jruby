@@ -7,6 +7,14 @@ describe "Rational#==" do
 
     (Rational(3, 4) == obj).should_not == false
   end
+
+  it "returns the result of #== on the passed argument as a boolean" do
+    obj = mock("Object")
+    obj.should_receive(:==).exactly(2).times.and_return(:result, nil)
+
+    (Rational(3, 4) == obj).should == true
+    (Rational(3, 4) == obj).should == false
+  end
 end
 
 describe "Rational#== when passed a Rational" do
