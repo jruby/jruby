@@ -1614,9 +1614,8 @@ public class RubyTime extends RubyObject {
         if (arg2.isNil() && (arg3 == null || arg3.isNil())) {
             RubyTime time = at1(context, recv, arg1);
 
-            time = time.gmtime(context);
-
-            if (!zone.isNil()) time = timeZoneLocal(context, zone, time);
+            // in: nil is the default, so it behaves like Time.at(arg1)
+            if (!zone.isNil()) time = timeZoneLocal(context, zone, time.gmtime(context));
 
             return time;
         }
