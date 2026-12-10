@@ -1,7 +1,2 @@
 exclude :test_iseq_compile_under_gc_stress_bug_21180, "uses RubyVM"
 exclude :test_autoload_provided_while_another_fiber_checks_it, "a fiber autoloading a file another fiber on the same thread is loading gets a circular require warning instead of waiting"
-exclude :test_io_pread_exception_frees_temporary_buffer, "IO::Buffer changes from CRuby 4.1 are not implemented yet"
-exclude :test_io_pwrite_exception_frees_temporary_buffer, "IO::Buffer changes from CRuby 4.1 are not implemented yet"
-exclude :test_io_read_exception_frees_temporary_buffer, "IO::Buffer changes from CRuby 4.1 are not implemented yet"
-exclude :test_io_write_exception_frees_temporary_buffer, "IO::Buffer changes from CRuby 4.1 are not implemented yet"
-exclude :test_io_write_on_flush, "IO::Buffer changes from CRuby 4.1 are not implemented yet"
