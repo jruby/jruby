@@ -39,7 +39,6 @@ import org.joda.time.chrono.GJChronology;
 import org.joda.time.chrono.GregorianChronology;
 import org.joda.time.chrono.JulianChronology;
 
-import org.joni.Regex;
 import org.jruby.*;
 import org.jruby.anno.JRubyClass;
 import org.jruby.anno.JRubyMethod;
@@ -1967,13 +1966,6 @@ public class RubyDate extends RubyObject {
         s3e(context, hash, y, mon, d, b != null && b.length() > 1 && (b.charAt(0) == 'B' || b.charAt(0) == 'b'));
 
         return context.tru;
-    }
-
-    // NOTE: without this things get slower than the .rb version of _parse_eu/_parse_us etc.
-    private static RubyRegexp newRegexpFromCache(ThreadContext context, ByteList str, int opts) {
-        RegexpOptions options = RegexpOptions.fromEmbeddedOptions(opts);
-        Regex pattern = getRegexpFromCache(context.runtime, str, str.getEncoding(), options);
-        return new RubyRegexp(context.runtime, pattern, str, options);
     }
 
     private static RubyString matchOrNull(ThreadContext context, final RubyMatchData match, int i) {

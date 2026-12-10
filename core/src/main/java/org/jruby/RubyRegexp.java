@@ -344,8 +344,24 @@ public class RubyRegexp extends RubyObject implements ReOptions, EncodingCapable
         }
     }
 
+    /**
+     * Used by Date's parser. Takes the compiled pattern from the cache, skipping regexpInitialize, which preprocesses
+     * the source on every call (without this, Date's _parse is slower than its Ruby version). Frozen like every other
+     * Regexp of class Regexp.
+     */
+    public static RubyRegexp newRegexpFromCache(ThreadContext context, ByteList pattern, int options) {
+        RegexpOptions regexpOptions = RegexpOptions.fromEmbeddedOptions(options);
+        Regex regex = getRegexpFromCache(context.runtime, pattern, pattern.getEncoding(), regexpOptions);
+        RubyRegexp regexp = new RubyRegexp(context.runtime, regex, pattern, regexpOptions);
+        regexp.setFrozen(true);
+        return regexp;
+    }
+
+    // Used by Date's parser. Frozen like every other Regexp of class Regexp.
     public static RubyRegexp newRegexp(Ruby runtime, ByteList pattern) {
-        return new RubyRegexp(runtime, pattern);
+        RubyRegexp regexp = new RubyRegexp(runtime, pattern);
+        regexp.setFrozen(true);
+        return regexp;
     }
 
     // Used by MatchData#regexp. The result is always a Regexp, so it is frozen like one made by regexpInitialize.
@@ -365,6 +381,7 @@ public class RubyRegexp extends RubyObject implements ReOptions, EncodingCapable
         regexp.pattern = regex;
         regexp.str = ByteList.EMPTY_BYTELIST;
         regexp.options.setFixed(true);
+        regexp.setFrozen(true);
         return regexp;
     }
 
