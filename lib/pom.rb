@@ -25,7 +25,7 @@ default_gems = [
   ['bundler', '4.0.23'],
   # Currently using a stub gem for JRuby until we can incorporate our code.
   # https://github.com/ruby/date/issues/48
-  ['date', '3.5.1'],
+  ['date', '3.6.0'],
   ['delegate', '0.7.0'],
   ['did_you_mean', '2.0.0'],
   ['digest', '3.3.0'],
@@ -117,7 +117,7 @@ bundled_gems = [
   ['nkf', '0.3.0'],
   ['observer', '0.1.2'],
   ['ostruct', '0.6.3'],
-  ['power_assert', '3.0.1'],
+  ['power_assert', '3.1.0'],
   ['prime', '0.1.4'],
   ['pstore', '0.3.0'],
   ['racc', '1.8.1'],
@@ -140,7 +140,7 @@ bundled_gems = [
   ['rinda', '0.2.0'],
   ['rss', '0.3.3'],
   ['syslog', '0.4.0'],
-  ['test-unit', '3.7.8']
+  ['test-unit', '3.7.9']
   # Depends on many CRuby internals
   # ['typeprof', '0.31.1'],
 ]
