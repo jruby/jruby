@@ -44,6 +44,16 @@ describe "Data#with" do
     data_copy.unit.should == "m"
   end
 
+  it "returns an instance of the class of self when self has a singleton class" do
+    data = DataSpecs::Measure.new(amount: 42, unit: "km")
+    data.singleton_class
+
+    data_copy = data.with(unit: "m")
+    data_copy.should be_an_instance_of(DataSpecs::Measure)
+    data_copy.amount.should == 42
+    data_copy.unit.should == "m"
+  end
+
   it "calls #initialize" do
     data = DataSpecs::DataWithOverriddenInitialize.new(42, "m")
     ScratchPad.clear
