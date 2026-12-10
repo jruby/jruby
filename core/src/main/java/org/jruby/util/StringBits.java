@@ -23,11 +23,13 @@ import org.jruby.runtime.builtin.IRubyObject;
 import static org.jruby.api.Access.integerClass;
 import static org.jruby.api.Error.argumentError;
 import static org.jruby.api.Error.indexError;
+import static org.jruby.api.Error.rangeError;
 
 /**
  * Bit access to the bytes of a String: {@code String#bit_get}, {@code #bit_set?}, {@code #bit_set},
- * {@code #bit_clear}, {@code #bit_flip}, {@code #bit_count} and {@code #bit_index}, and the byte-wise
- * operations {@code #bitwise_not}, {@code #bitwise_and}, {@code #bitwise_or} and {@code #bitwise_xor}.
+ * {@code #bit_clear}, {@code #bit_flip}, {@code #bit_put}, {@code #bit_count} and {@code #bit_index},
+ * and the byte-wise operations {@code #bitwise_not}, {@code #bitwise_and}, {@code #bitwise_or} and
+ * {@code #bitwise_xor}.
  *
  * <p>Bit positions count from the first byte of the string. Within a byte, bit 0 is the least
  * significant bit by default ({@code lsb_first: true}). With {@code lsb_first: false} the bytes stay
@@ -481,6 +483,121 @@ public final class StringBits {
         byte[] unsafe = bytes.unsafeBytes();
         int i = bytes.begin() + index;
         unsafe[i] = mutation.apply(unsafe[i], mask);
+    }
+
+    /**
+     * Writes {@code value} to one bit, or to a region given as a position and a length or as a Range.
+     * The region rules are those of {@code bit_set}: the whole region must lie inside the string. The
+     * value must be a non-negative Integer that fits in the region, and is never truncated.
+     *
+     * @param length the length argument, or null when it was not given
+     * @param opts the keyword arguments, or null when none were given
+     */
+    @CRuby(value = "rb_str_bit_put", file = "string.c", note = "argument handling and region checks")
+    public static RubyString bitPut(ThreadContext context, RubyString str, IRubyObject target,
+                                    IRubyObject length, IRubyObject value, IRubyObject opts) {
+        boolean lsbFirst = lsbFirst(context, opts);
+
+        // Convert the arguments before reading the size: to_int may change the string.
+        BitRange bitRange = null;
+        long begin = 0;
+        long bitLength = 1;
+        if (target instanceof RubyRange range) {
+            if (length != null) throw argumentError(context, "bit length not allowed with a Range");
+            bitRange = bitRange(context, range);
+        } else {
+            begin = bitOffset(context, target);
+            if (length != null) bitLength = bitLength(context, length);
+        }
+        RubyInteger integer = toInteger(context, value);
+
+        // Even a zero-length write needs a mutable receiver.
+        str.modifyCheck();
+        long totalBits = totalBits(str.getByteList());
+        if (bitRange != null) {
+            begin = bitRange.begin();
+            if (begin > totalBits) throw indexError(context, "bit range out of range");
+            bitLength = bitRange.length(totalBits);
+        } else if (length == null) {
+            if (begin >= totalBits) throw indexError(context, "bit index out of range");
+        } else if (begin > totalBits) {
+            throw indexError(context, "bit range out of range");
+        }
+        if (bitLength > totalBits - begin) throw indexError(context, "bit range out of range");
+
+        // The value is checked before anything is written.
+        byte[] buffer = packValue(context, integer, bitLength);
+        if (bitLength == 0) return str;
+
+        str.modifyAndClearCodeRange();
+        writeRegion(str.getByteList(), begin, bitLength, lsbFirst, buffer);
+
+        return str;
+    }
+
+    /**
+     * Returns the {@code length} low bits of {@code value} as little-endian bytes. Raises RangeError
+     * if the value is negative or needs more than {@code length} bits.
+     */
+    @CRuby(value = "rb_str_bit_put", file = "string.c", note = "value packing")
+    private static byte[] packValue(ThreadContext context, RubyInteger value, long length) {
+        byte[] buffer = new byte[(int) ((length + Byte.SIZE - 1) / Byte.SIZE)];
+
+        if (value instanceof RubyFixnum fixnum) {
+            long number = fixnum.getValue();
+            // A shift by 64 or more would wrap, but any non-negative long fits in 64 bits.
+            if (number < 0 || length < Long.SIZE && number >>> length != 0) {
+                throw rangeError(context, number + " out of " + length + "-bit range");
+            }
+            for (int i = 0; i < buffer.length && i < Long.BYTES; i++) {
+                buffer[i] = (byte) (number >>> (i * Byte.SIZE));
+            }
+            return buffer;
+        }
+
+        BigInteger number = ((RubyBignum) value).getValue();
+        if (number.signum() < 0 || number.bitLength() > length) {
+            throw rangeError(context, "bignum out of " + length + "-bit range");
+        }
+        byte[] bigEndian = number.toByteArray();
+        for (int i = 0; i < buffer.length && i < bigEndian.length; i++) {
+            buffer[i] = bigEndian[bigEndian.length - 1 - i];
+        }
+        return buffer;
+    }
+
+    /**
+     * Writes {@code length} (at least 1) bits from {@code begin}, taken from the little-endian
+     * {@code buffer}. With {@code lsbFirst} the least significant bit of the value goes to the first
+     * bit of the region. Otherwise the most significant of the {@code length} bits goes there.
+     */
+    @CRuby(value = "str_bit_region_write", file = "string.c")
+    private static void writeRegion(ByteList bytes, long begin, long length, boolean lsbFirst, byte[] buffer) {
+        byte[] unsafe = bytes.unsafeBytes();
+        int start = bytes.begin();
+        long end = begin + length;
+
+        for (long position = begin; position < end; ) {
+            int byteIndex = (int) (position / Byte.SIZE);
+            int low = (int) (position % Byte.SIZE);
+            int high = (end - 1) / Byte.SIZE == byteIndex ? (int) ((end - 1) % Byte.SIZE) : 7;
+            int count = high - low + 1;
+            int field = (1 << count) - 1;
+
+            // Where the bits for this byte sit in the value, as in readRegion.
+            long shift = lsbFirst ? position - begin : (end - 1) - (position + count - 1);
+            int index = (int) (shift / Byte.SIZE);
+            int offset = (int) (shift % Byte.SIZE);
+            int chunk = Byte.toUnsignedInt(buffer[index]) >>> offset;
+            if (offset + count > Byte.SIZE) chunk |= Byte.toUnsignedInt(buffer[index + 1]) << (Byte.SIZE - offset);
+            chunk &= field;
+
+            // The position in the byte of the lowest bit of the chunk.
+            int physical = lsbFirst ? low : 7 - high;
+            int i = start + byteIndex;
+            unsafe[i] = (byte) ((unsafe[i] & ~(field << physical)) | (chunk << physical));
+            position += count;
+        }
     }
 
     /**

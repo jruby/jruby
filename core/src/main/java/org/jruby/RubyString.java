@@ -4697,6 +4697,18 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
         return StringBits.mutate(context, this, target, length, opts, mutation);
     }
 
+    @CRuby(value = "rb_str_bit_put", file = "string.c", note = "argument count and keywords")
+    @JRubyMethod(name = "bit_put", required = 2, optional = 2, checkArity = false, keywords = true)
+    public IRubyObject bit_put(ThreadContext context, IRubyObject[] args) {
+        IRubyObject opts = takeKeywords(context) ? args[args.length - 1] : null;
+        int positional = opts == null ? args.length : args.length - 1;
+        Arity.checkArgumentCount(context, positional, 2, 3);
+
+        IRubyObject length = positional == 3 ? args[1] : null;
+        IRubyObject value = args[positional - 1];
+        return StringBits.bitPut(context, this, args[0], length, value, opts);
+    }
+
     @CRuby(value = "rb_str_bit_count", file = "string.c", note = "no arguments")
     @JRubyMethod(name = "bit_count", keywords = true)
     public IRubyObject bit_count(ThreadContext context) {
