@@ -209,6 +209,123 @@ describe "Module#refine" do
     result.should == "refined"
   end
 
+  it "makes available a method redefined in the refinement after a call to it" do
+    klass = Class.new
+    refinement = Module.new do
+      refine(klass) { def foo; "refined"; end }
+    end
+
+    call_foo = nil
+    Module.new do
+      using refinement
+      call_foo = -> obj { obj.foo }
+    end
+
+    call_foo.call(klass.new).should == "refined"
+    refinement.module_eval do
+      refine(klass) { def foo; "redefined"; end }
+    end
+    call_foo.call(klass.new).should == "redefined"
+  end
+
+  it "does not call a refined method made private in the refinement after a call to it" do
+    klass = Class.new
+    refinement = Module.new do
+      refine(klass) { def foo; "refined"; end }
+    end
+
+    call_foo = nil
+    Module.new do
+      using refinement
+      call_foo = -> obj { obj.foo }
+    end
+
+    call_foo.call(klass.new).should == "refined"
+    refinement.module_eval do
+      refine(klass) { private :foo }
+    end
+    -> { call_foo.call(klass.new) }.should.raise(NoMethodError)
+  end
+
+  it "calls the original method after the refined method is removed from the refinement" do
+    klass = Class.new { def foo; "original"; end }
+    refinement = Module.new do
+      refine(klass) { def foo; "refined"; end }
+    end
+
+    call_foo = nil
+    Module.new do
+      using refinement
+      call_foo = -> obj { obj.foo }
+    end
+
+    call_foo.call(klass.new).should == "refined"
+    refinement.module_eval do
+      refine(klass) { remove_method :foo }
+    end
+    call_foo.call(klass.new).should == "original"
+  end
+
+  it "calls a method defined in a subclass of the refined class after a call to the refined method" do
+    klass = Class.new { def foo; "original"; end }
+    subclass = Class.new(klass)
+    refinement = Module.new do
+      refine(klass) { def foo; "refined"; end }
+    end
+
+    call_foo = nil
+    Module.new do
+      using refinement
+      call_foo = -> obj { obj.foo }
+    end
+
+    call_foo.call(subclass.new).should == "refined"
+    subclass.class_eval { def foo; "subclass"; end }
+    call_foo.call(subclass.new).should == "subclass"
+  end
+
+  it "makes available a method added to the refinement after a failed call to it" do
+    klass = Class.new
+    # refines foo in klass without being active in the caller
+    Module.new do
+      refine(klass) { def foo; "other"; end }
+    end
+    refinement = Module.new do
+      refine(klass) { def bar; "bar"; end }
+    end
+
+    call_foo = nil
+    Module.new do
+      using refinement
+      call_foo = -> obj { obj.foo }
+    end
+
+    -> { call_foo.call(klass.new) }.should.raise(NoMethodError)
+    refinement.refinements.first.class_eval { def foo; "added"; end }
+    call_foo.call(klass.new).should == "added"
+  end
+
+  it "checks access to a protected method for each caller" do
+    klass = Class.new do
+      def foo; "foo"; end
+      protected :foo
+    end
+    # any active refinement makes the calls below refined calls
+    refinement = Module.new do
+      refine(String) { def bar; "bar"; end }
+    end
+    caller_module = Module.new do
+      using refinement
+      def call_foo(obj); obj.foo; end
+    end
+    subclass = Class.new(klass) { include caller_module }
+    unrelated = Class.new { include caller_module }
+
+    -> { unrelated.new.call_foo(klass.new) }.should.raise(NoMethodError)
+    subclass.new.call_foo(klass.new).should == "foo"
+    -> { unrelated.new.call_foo(klass.new) }.should.raise(NoMethodError)
+  end
+
   it "does not make available methods from another refinement module" do
     refinery_integer = Module.new do
       refine Integer do
