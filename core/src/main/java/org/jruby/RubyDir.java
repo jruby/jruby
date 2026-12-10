@@ -339,7 +339,8 @@ public class RubyDir extends RubyObject implements Closeable {
         } else {
             IRubyObject tmp = args[0].checkArrayType();
             String dir = base == null || base.isEmpty() ? runtime.getCurrentDirectory() : base;
-            int flags = base == null || base.isEmpty() ? options.flags : options.flags | Dir.FNM_GLOB_BASE;
+            int flags = options.flags & ~Dir.FNM_GLOB_INTERNAL;
+            if (base != null && !base.isEmpty()) flags |= Dir.FNM_GLOB_BASE;
 
             if (tmp.isNil()) {
                 dirs = Dir.push_glob(runtime, dir, globArgumentAsByteList(context, args[0]), flags, options.sort);

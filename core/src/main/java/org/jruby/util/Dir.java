@@ -64,10 +64,12 @@ public class Dir {
     public final static int FNM_CASEFOLD = 0x08;
 
     public final static int FNM_GLOB_SKIPDOT = 0x80;
-    // Internal: the directory the pattern starts in has already been listed, so others skip ".".
+    // Internal: the directory the pattern starts in is listed by the caller, so others skip ".".
     private final static int FNM_GLOB_LISTED = 0x20000000;
     // Internal: Dir.glob was given a non-empty base: directory.
     public final static int FNM_GLOB_BASE = 0x40000000;
+    // Internal flags, which callers' flags must not set.
+    public final static int FNM_GLOB_INTERNAL = FNM_GLOB_LISTED | FNM_GLOB_BASE;
 
     public final static int FNM_SYSCASE = CASEFOLD_FILESYSTEM ? FNM_CASEFOLD : 0;
 
