@@ -1147,6 +1147,7 @@ public class RubyModule extends RubyObject {
             otherRefinementStore.refinedClass = moduleToRefine;
         }
         myRefinementStore.activatedRefinements.put(moduleToRefine, iclass);
+        context.runtime.invalidateRefinementCaches();
     }
 
     @JRubyMethod(name = "using", visibility = PRIVATE, reads = {SELF, SCOPE})
@@ -1167,6 +1168,7 @@ public class RubyModule extends RubyObject {
     // mri: rb_using_module
     public static void usingModule(ThreadContext context, RubyModule cref, IRubyObject refinedModule) {
         usingModuleRecursive(context, cref, castAsModule(context, refinedModule));
+        context.runtime.invalidateRefinementCaches();
     }
 
     // mri: using_module_recursive
@@ -2413,6 +2415,7 @@ public class RubyModule extends RubyObject {
         if (includingHierarchies.isEmptyOfClasses()) {
             // it's only us; just invalidate directly
             methodInvalidator.invalidate();
+            invalidateRefinedCallSites(context);
             return;
         }
 
@@ -2426,6 +2429,12 @@ public class RubyModule extends RubyObject {
         lastInvalidatorSize = invalidators.size();
 
         methodInvalidator.invalidateAll(invalidators);
+        invalidateRefinedCallSites(context);
+    }
+
+    // Must run after this refinement's invalidation, or a call site could re-cache the old method
+    private void invalidateRefinedCallSites(ThreadContext context) {
+        if (isRefinement()) context.runtime.invalidateRefinementCaches();
     }
 
     /**
