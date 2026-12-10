@@ -2357,7 +2357,7 @@ public class RubyArrayNative<T extends IRubyObject> extends RubyArray<T> {
         for (int i = 0; i < realLength; i++) {
             // Do not coarsen the "safe" check, since it will misinterpret AIOOBE from the yield (see JRUBY-5434)
             // arr[i] = ...
-            ary.append(context, block.yieldNonArray(context, eltOk(i), null));
+            ary.append(context, block.yield(context, eltOk(i)));
         }
 
         return ary;
