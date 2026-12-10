@@ -1443,8 +1443,8 @@ public class RubyKernel {
     }
 
     private static void warnObj(ThreadContext context, IRubyObject recv, IRubyObject arg, IRubyObject category) {
-        if (arg instanceof RubyArray) {
-            final RubyArray argAry = arg.convertToArray();
+        // MRI: rb_warn_m writes the messages with rb_io_puts, which converts each one with rb_check_array_type
+        if (TypeConverter.checkArrayType(context, arg) instanceof RubyArray argAry) {
             for (int i = 0; i < argAry.size(); i++) warnObj(context, recv, argAry.eltOk(i), category);
             return;
         }

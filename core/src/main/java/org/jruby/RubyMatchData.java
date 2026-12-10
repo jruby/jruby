@@ -750,7 +750,7 @@ public class RubyMatchData extends RubyObject {
 
     @JRubyMethod
     public IRubyObject match(ThreadContext context, IRubyObject nth) {
-        int index = nthToIndex(context, nth);
+        int index = backrefNumber(context, nth);
         Region regs = this.regs;
 
         backrefNumberCheck(context, index);
@@ -766,7 +766,7 @@ public class RubyMatchData extends RubyObject {
 
     @JRubyMethod
     public IRubyObject match_length(ThreadContext context, IRubyObject nth) {
-        int index = nthToIndex(context, nth);
+        int index = backrefNumber(context, nth);
         Region regs = this.regs;
 
         backrefNumberCheck(context, index);
@@ -785,14 +785,6 @@ public class RubyMatchData extends RubyObject {
                 str.getCodeRange());
 
         return asFixnum(context, length);
-    }
-
-    private int nthToIndex(ThreadContext context, IRubyObject id) {
-        int index = namevToBackrefNumber(context, id);
-
-        if (index == -1 && id instanceof RubyInteger) index = toInt(context, id);
-
-        return index;
     }
 
     private void backrefNumberCheck(ThreadContext context, int i) {
