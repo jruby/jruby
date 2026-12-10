@@ -100,6 +100,10 @@ describe "Dir.glob" do
     Dir.glob('nested/**/*', File::FNM_DOTMATCH).sort.should == expected.sort
   end
 
+  it "does not match '.' in a directory found through '**/' with option File::FNM_DOTMATCH" do
+    Dir.glob('**/.dotsubdir/*', File::FNM_DOTMATCH).sort.should == %w[.dotsubdir/.dotfile .dotsubdir/nondotfile]
+  end
+
   # This is a separate case to check **/ coming after a constant
   # directory as well.
   it "recursively matches any subdirectories except './' or '../' with '**/' and option File::FNM_DOTMATCH" do
