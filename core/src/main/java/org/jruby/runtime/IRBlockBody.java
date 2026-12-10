@@ -195,6 +195,13 @@ public abstract class IRBlockBody extends ContextAwareBlockBody {
         return (IRClosure) scope.getIRScope();
     }
 
+    /**
+     * @return the block's code, or null for a block with no Ruby code of its own (Method#to_proc, Symbol#to_proc)
+     */
+    public static IRClosure closureOf(Block block) {
+        return block.getBody() instanceof IRBlockBody body ? body.getScope() : null;
+    }
+
     @Override
     public String getFile() {
         return fileName;

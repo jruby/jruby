@@ -8,6 +8,7 @@ import org.jruby.RubyInstanceConfig;
 import org.jruby.RubyModule;
 import org.jruby.RubyProc;
 import org.jruby.api.Convert;
+import org.jruby.internal.runtime.methods.ProcMethod;
 import org.jruby.ir.runtime.IRRuntimeHelpers;
 import org.jruby.runtime.builtin.IRubyObject;
 
@@ -147,11 +148,12 @@ public class TraceEventManager {
             returnValueTrace.setTarget(VALUE_TRACE_ON);
         }
 
-        if (hook.isInterestedInEvent(RubyEvent.B_CALL)) {
-            bcallTrace.setTarget(B_TRACE_ON);
-        }
+        // Always, like the interpreter: a define_method method fires :call from its block's :b_call site and records
+        // the block's frame there for its :return. A :call or :return hook added during the call, while another hook
+        // was already on, relies on that.
+        bcallTrace.setTarget(B_TRACE_ON);
 
-        if (hook.isInterestedInEvent(RubyEvent.B_RETURN)) {
+        if (hook.isInterestedInEvent(RubyEvent.B_RETURN) || hook.isInterestedInEvent(RubyEvent.RETURN)) {
             bReturnValueTrace.setTarget(B_VALUE_TRACE_ON);
         }
     }
@@ -218,11 +220,16 @@ public class TraceEventManager {
             // scope's name.
             IRubyObject klass = name != null && type instanceof RubyModule module ? module.getDelegate() : context.nil;
 
+            // A define_method method fires :call and :return from its block
+            if (event == RubyEvent.B_CALL) ProcMethod.traceCall(context, file, line, name);
+
             for (EventHook eventHook : hooks) {
                 if (eventHook.isInterestedInEvent(event)) {
                     eventHook.event(context, event, file, line, name, klass, value);
                 }
             }
+
+            if (event == RubyEvent.B_RETURN) ProcMethod.traceReturn(context, file, line, name, value);
         }
     }
 

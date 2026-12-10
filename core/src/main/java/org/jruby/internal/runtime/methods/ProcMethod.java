@@ -31,16 +31,21 @@
 
 package org.jruby.internal.runtime.methods;
 
+import org.jruby.RubyInstanceConfig;
 import org.jruby.RubyModule;
 import org.jruby.RubyProc;
 import org.jruby.anno.CRuby;
+import org.jruby.ir.IRClosure;
+import org.jruby.ir.runtime.IRRuntimeHelpers;
 import org.jruby.runtime.ArgumentDescriptor;
 import org.jruby.runtime.Arity;
 import org.jruby.runtime.Block;
 import org.jruby.runtime.BlockBody;
+import org.jruby.runtime.Frame;
 import org.jruby.runtime.Helpers;
 import org.jruby.runtime.IRBlockBody;
 import org.jruby.runtime.PositionAware;
+import org.jruby.runtime.RubyEvent;
 import org.jruby.runtime.Signature;
 import org.jruby.runtime.ThreadContext;
 import org.jruby.runtime.Visibility;
@@ -48,6 +53,8 @@ import org.jruby.runtime.builtin.IRubyObject;
 
 public class ProcMethod extends DynamicMethod implements PositionAware, IRMethodArgs {
     private final RubyProc proc;
+    // The block's code, or null for a proc with no Ruby code of its own
+    private final IRClosure closure;
 
     /**
      * Constructor for ProcMethod.
@@ -57,9 +64,96 @@ public class ProcMethod extends DynamicMethod implements PositionAware, IRMethod
         // FIXME: set up a call configuration for this
         super(implementationClass, visibility, name);
         this.proc = proc;
+        this.closure = IRBlockBody.closureOf(proc.getBlock());
     }
 
     public IRubyObject call(ThreadContext context, IRubyObject self, RubyModule klazz, String name, IRubyObject[] args, Block block) {
+        if (RubyInstanceConfig.FULL_TRACE_ENABLED && closure != null) {
+            return callTraced(context, closure, self, klazz, args, block);
+        }
+
+        return callProc(context, self, klazz, args, block);
+    }
+
+    /**
+     * A call of a define_method method, while its block runs. As in CRuby, the method fires :call and :return around
+     * its block's :b_call and :b_return. The block fires them from its own frame (traceCall and traceReturn), so
+     * hooks see the method's self and binding.
+     */
+    public static final class Call {
+        private final ProcMethod method;
+        private final IRClosure scope;
+        private final Call caller;
+        // Whether hooks were on when the call began. If not, its block's :b_call has passed, so it fires no :call.
+        private final boolean hooksAtEntry;
+        // The block's frame, once it fired :call
+        private Frame frame;
+        private boolean returned;
+
+        private Call(ProcMethod method, IRClosure scope, Call caller, boolean hooksAtEntry) {
+            this.method = method;
+            this.scope = scope;
+            this.caller = caller;
+            this.hooksAtEntry = hooksAtEntry;
+        }
+
+        // The interpreter passes no block to trace hooks, so the block is told apart by its file and name
+        private boolean isBlock(String file, String blockName) {
+            return scope.getFile().equals(file) && scope.getTraceName().equals(blockName);
+        }
+
+        private void trace(ThreadContext context, RubyEvent event, IRubyObject value, String file, int line) {
+            IRRuntimeHelpers.callTrace(context, method.getImplementationClass(), value, event, method.getName(), file, line);
+        }
+    }
+
+    private IRubyObject callTraced(ThreadContext context, IRClosure scope, IRubyObject self, RubyModule klazz, IRubyObject[] args, Block block) {
+        Call call = new Call(this, scope, context.getProcMethodCall(), context.traceEvents.hasEventHooks());
+        context.setProcMethodCall(call);
+
+        IRubyObject value = context.nil;
+        try {
+            value = callProc(context, self, klazz, args, block);
+            return value;
+        } finally {
+            context.setProcMethodCall(call.caller);
+
+            // A block that failed its positional arity check never started, so it fires no :return either
+            boolean started = call.frame != null || !call.hooksAtEntry;
+            // The block left without :b_return (return, break or an exception), or hooks were enabled during the call.
+            if (started && !call.returned) {
+                call.trace(context, RubyEvent.RETURN, value, scope.getFile(), traceReturnLine());
+            }
+        }
+    }
+
+    /**
+     * Before a block fires :b_call: if it is the block of the define_method method being called, fire the method's
+     * :call from the block's frame.
+     */
+    public static void traceCall(ThreadContext context, String file, int line, String blockName) {
+        Call call = context.getProcMethodCall();
+        // Once hooks are enabled during the call, a later run of the same block is a plain call of the proc
+        if (call == null || !call.hooksAtEntry || call.frame != null || !call.isBlock(file, blockName)) return;
+
+        call.frame = context.getCurrentFrame();
+        call.trace(context, RubyEvent.CALL, context.nil, file, line);
+    }
+
+    /**
+     * After a block fires :b_return: if it is the block of the define_method method being called, fire the method's
+     * :return from the block's frame.
+     */
+    public static void traceReturn(ThreadContext context, String file, int line, String blockName, IRubyObject value) {
+        Call call = context.getProcMethodCall();
+        // Blocks created in the method share its frame, so check the block too
+        if (call == null || call.returned || call.frame != context.getCurrentFrame() || !call.isBlock(file, blockName)) return;
+
+        call.returned = true;
+        call.trace(context, RubyEvent.RETURN, value, file, line);
+    }
+
+    private IRubyObject callProc(ThreadContext context, IRubyObject self, RubyModule klazz, IRubyObject[] args, Block block) {
         if (methodCoverage == null) return proc.call(context, args, self, klazz, block);
 
         // A def checks arity inside its body, after ReceiveMethodCoverageInstr has taken the counter. A lambda checks
@@ -118,5 +212,32 @@ public class ProcMethod extends DynamicMethod implements PositionAware, IRMethod
 
     public RubyProc getProc() {
         return proc;
+    }
+
+    /**
+     * @return the block's code, or null for a proc with no Ruby code of its own (Method#to_proc, Symbol#to_proc)
+     */
+    public IRClosure getClosure() {
+        return closure;
+    }
+
+    /**
+     * The line of this method's :call, the first line of its block. Only for a block with Ruby code
+     * ({@link #getClosure()} is not null).
+     *
+     * @return the 1-based line (IR lines are 0-based)
+     */
+    public int traceCallLine() {
+        return closure.getLine() + 1;
+    }
+
+    /**
+     * The line of this method's :return when its block fires no :b_return, the last line of its block. Only for a
+     * block with Ruby code ({@link #getClosure()} is not null).
+     *
+     * @return the 1-based line (IR lines are 0-based)
+     */
+    public int traceReturnLine() {
+        return closure.getEndLine() + 1;
     }
 }

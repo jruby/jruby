@@ -23,4 +23,50 @@ describe 'TracePoint#self' do
     end
     trace.should.equal? TracePointSpec::C
   end
+
+  it 'returns the receiver for :call and :return of a method defined with define_method, in the method\'s binding' do
+    selves = []
+    obj = Class.new { define_method(:foo) { |a| a } }.new
+    TracePoint.new(:call, :return) { |tp|
+      next unless TracePointSpec.target_thread?
+      selves << [tp.event, tp.self, tp.binding.local_variable_defined?(:a)]
+    }.enable do
+      obj.foo(1)
+    end
+
+    selves.should == [[:call, obj, true], [:return, obj, true]]
+  end
+
+  it 'returns the receiver for :return alone of a method defined with define_method, after it has been called many times' do
+    selves = []
+    obj = Class.new { define_method(:foo) { |a| a } }.new
+    # Warm up, so an implementation with a JIT may run the method compiled
+    100.times { obj.foo(1) }
+    TracePoint.new(:return) { |tp|
+      next unless TracePointSpec.target_thread?
+      selves << [tp.self, tp.binding.local_variable_defined?(:a)]
+    }.enable do
+      obj.foo(1)
+    end
+
+    selves.should == [[obj, true]]
+  end
+
+  it 'returns the receiver for :return of a method defined with define_method when enabled during the call' do
+    selves = []
+    return_trace = TracePoint.new(:return) { |tp|
+      next unless TracePointSpec.target_thread?
+      selves << tp.self if tp.method_id == :foo
+    }
+    obj = Class.new { define_method(:foo) { |trace| trace&.enable; 1 } }.new
+    100.times { obj.foo(nil) }
+    # Another hook is already on when the call starts, and :return is enabled during it
+    TracePoint.new(:line) {}.enable do
+      obj.foo(return_trace)
+    ensure
+      return_trace.disable
+    end
+
+    selves.should == [obj]
+  end
 end

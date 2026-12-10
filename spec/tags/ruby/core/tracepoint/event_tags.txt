@@ -1,2 +1,7 @@
 fails:TracePoint#event returns the type of event
 debug:TracePoint#event returns :b_call and :b_return for a lambda
+debug:TracePoint#event returns :call and :return around :b_call and :b_return for a method defined with define_method
+debug:TracePoint#event returns no :call or :return for a method defined with define_method called with the wrong number of arguments
+debug:TracePoint#event returns :call and :return for a method defined with define_method in an ensure clause
+debug:TracePoint#event returns nested :call and :return for a recursive method defined with define_method
+debug:TracePoint#event returns only :return for a method defined with define_method when enabled during the call, even if its block runs again as a proc
