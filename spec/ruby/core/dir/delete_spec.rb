@@ -48,6 +48,35 @@ describe "Dir.delete" do
     end.should.raise(Errno::ENOTDIR)
   end
 
+  ruby_version_is "4.1" do
+    it "removes parent directories that become empty with parents: true" do
+      child = DirSpecs.mock_rmdir("nonempty", "child")
+      Dir.delete(child, parents: true, ignore_non_empty: :parents).should == 0
+      File.should_not.exist?(DirSpecs.mock_rmdir("nonempty"))
+      File.should.directory?(DirSpecs.mock_rmdir)
+    end
+
+    it "raises an Errno::ENOTEMPTY when a parent directory is not empty" do
+      child = DirSpecs.mock_rmdir("nonempty", "child")
+      -> do
+        Dir.delete(child, parents: true)
+      end.should.raise(Errno::ENOTEMPTY)
+      File.should_not.exist?(child)
+    end
+
+    it "returns 0 for a nonempty directory with ignore_non_empty: true" do
+      dir = DirSpecs.mock_rmdir("nonempty")
+      Dir.delete(dir, ignore_non_empty: true).should == 0
+      File.should.directory?(dir)
+    end
+
+    it "raises an ArgumentError for an invalid ignore_non_empty value" do
+      -> do
+        Dir.delete(DirSpecs.mock_rmdir("empty"), ignore_non_empty: :invalid)
+      end.should.raise(ArgumentError)
+    end
+  end
+
   # this won't work on Windows, since chmod(0000) does not remove all permissions
   platform_is_not :windows do
     as_user do

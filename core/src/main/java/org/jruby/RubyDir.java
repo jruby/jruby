@@ -48,6 +48,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
+import jnr.constants.platform.Errno;
 import jnr.posix.FileStat;
 import jnr.posix.POSIX;
 import jnr.posix.Passwd;
@@ -551,20 +552,79 @@ public class RubyDir extends RubyObject implements Closeable {
     /**
      * Deletes the directory specified by <code>path</code>.  The directory must be empty.
      */
-    @JRubyMethod(name = {"rmdir", "unlink", "delete"}, meta = true)
+    @JRubyMethod(name = {"rmdir", "unlink", "delete"}, meta = true, keywords = true)
     public static IRubyObject rmdir(ThreadContext context, IRubyObject recv, IRubyObject path) {
-        return rmdirCommon(context, RubyFile.decodePath(context, path));
+        ThreadContext.resetCallInfo(context);
+        rmdirCommon(context, RubyFile.decodePath(context, path), false);
+        return asFixnum(context, 0);
     }
 
-    private static RubyFixnum rmdirCommon(ThreadContext context, String path) {
-        JRubyFile directory = getDirForRmdir(context.runtime, path);
-
-        // at this point, only thing preventing delete should be non-emptiness
-        if (context.runtime.getPosix().rmdir(directory.toString()) < 0) {
-            throw context.runtime.newErrnoENOTEMPTYError(path);
+    /**
+     * Deletes the directory specified by <code>path</code>, with the <code>parents:</code> and
+     * <code>ignore_non_empty:</code> keywords.
+     */
+    @JRubyMethod(name = {"rmdir", "unlink", "delete"}, meta = true, keywords = true)
+    @CRuby(value = "dir_s_rmdir", file = "dir.c")
+    public static IRubyObject rmdir(ThreadContext context, IRubyObject recv, IRubyObject path, IRubyObject opts) {
+        if (!ThreadContext.hasNonemptyKeywords(ThreadContext.resetCallInfo(context))) {
+            throw argumentError(context, 2, 1);
         }
 
+        IRubyObject[] values = ArgsUtil.extractKeywordArgs(context, (RubyHash) opts, "parents", "ignore_non_empty");
+        IRubyObject ignoreNonEmpty = values[1] == null ? context.fals : values[1];
+        boolean ignore = ignoreNonEmpty == context.tru;
+        boolean ignoreParents = ignoreNonEmpty == asSymbol(context, "parents");
+        if (!ignore && !ignoreParents && ignoreNonEmpty != context.fals) {
+            throw argumentError(context, "expected true, false or :parents as ignore_non_empty: " +
+                    ignoreNonEmpty.inspect(context));
+        }
+        boolean parents = values[0] != null && checkBoolean(context, values[0], "parents", true);
+
+        String dir = RubyFile.decodePath(context, path);
+        if (rmdirCommon(context, dir, ignore) && parents) rmdirParents(context, dir, ignore, ignoreParents);
+
         return asFixnum(context, 0);
+    }
+
+    /**
+     * Removes one directory. Returns false if it was not empty and <code>ignore</code> is set.
+     */
+    private static boolean rmdirCommon(ThreadContext context, String path, boolean ignore) {
+        JRubyFile directory = getDirForRmdir(context.runtime, path);
+        POSIX posix = context.runtime.getPosix();
+
+        if (removeDirectory(posix, directory.toString()) == 0) return true;
+
+        // Without native POSIX there is no errno, and the checks above leave non-emptiness as the likely cause.
+        int errno = posix.isNative() ? posix.errno() : Errno.ENOTEMPTY.intValue();
+        if (ignore && isNotEmpty(errno)) return false;
+        throw context.runtime.newErrnoFromInt(errno, path);
+    }
+
+    /**
+     * Removes the parents of the directory <code>path</code> that rmdirCommon removed, from the
+     * innermost outward, and stops at the first one that is not empty.
+     */
+    @CRuby(value = "nogvl_rmdirs", file = "dir.c", note = "after removing the directory itself")
+    private static void rmdirParents(ThreadContext context, String path, boolean ignore, boolean ignoreParents) {
+        POSIX posix = context.runtime.getPosix();
+        String cwd = context.runtime.getCurrentDirectory();
+        int root = skipPrefixRoot(path);
+        int p = path.length();
+
+        while ((p = lastSeparator(path, root, p)) >= 0) {
+            if (p == 1 && path.charAt(0) == '.') break;
+            if (removeDirectory(posix, absolutePath(cwd, path.substring(0, p))) == 0) continue;
+
+            int errno = posix.errno();
+            if (ignoreParents && (isNotEmpty(errno) || errno == Errno.ENOENT.intValue())) return;
+            if (ignore && isNotEmpty(errno)) return;
+            throw context.runtime.newErrnoFromInt(errno, path);
+        }
+    }
+
+    private static boolean isNotEmpty(int errno) {
+        return errno == Errno.ENOTEMPTY.intValue() || errno == Errno.EEXIST.intValue();
     }
 
     /**
@@ -686,17 +746,31 @@ public class RubyDir extends RubyObject implements Closeable {
     }
 
     /**
-     * Creates the directory specified by <code>path</code>.  Note that the
-     * <code>mode</code> parameter is provided only to support existing Ruby
-     * code, and is ignored.
+     * Creates the directory specified by <code>path</code>. With <code>parents: true</code> it
+     * also creates any missing parent directories, and succeeds if the directory already exists.
      */
-    @JRubyMethod(name = "mkdir", required = 1, optional = 1, checkArity = false, meta = true)
+    @JRubyMethod(name = "mkdir", required = 1, optional = 2, checkArity = false, meta = true, keywords = true)
+    @CRuby(value = "dir_s_mkdir", file = "dir.c")
     public static IRubyObject mkdir(ThreadContext context, IRubyObject recv, IRubyObject... args) {
-        Arity.checkArgumentCount(context, args, 1, 2);
-        return mkdirCommon(context, RubyFile.decodePath(context, args[0]), args);
+        boolean keywords = ThreadContext.hasNonemptyKeywords(ThreadContext.resetCallInfo(context));
+        int positional = keywords ? args.length - 1 : args.length;
+        Arity.checkArgumentCount(context, positional, 1, 2);
+
+        IRubyObject perm = positional == 2 ? args[1] : context.nil;
+        boolean parents = false;
+        if (keywords) {
+            IRubyObject[] values = ArgsUtil.extractKeywordArgs(context, (RubyHash) args[positional], "perm", "parents");
+            if (values[0] != null) perm = values[0];
+            if (values[1] != null) parents = checkBoolean(context, values[1], "parents", true);
+        }
+
+        String path = RubyFile.decodePath(context, args[0]);
+        int mode = perm.isNil() ? 0777 : toInt(context, perm);
+
+        return parents ? makeDirectories(context, path, mode) : mkdirCommon(context, path, mode);
     }
 
-    private static IRubyObject mkdirCommon(ThreadContext context, String path, IRubyObject[] args) {
+    private static IRubyObject mkdirCommon(ThreadContext context, String path, int mode) {
         if (path.startsWith("uri:")) throw context.runtime.newErrnoEACCESError(path);
 
         path = dirFromPath(path, context.runtime);
@@ -719,14 +793,121 @@ public class RubyDir extends RubyObject implements Closeable {
         File newDir = res.unwrap(File.class);
         if (File.separatorChar == '\\') newDir = new File(newDir.getPath());
 
-        int mode = args.length == 2 ? toInt(context, args[1]) : 0777;
-
         if (context.runtime.getPosix().mkdir(newDir.getAbsolutePath(), mode) < 0) {
             // FIXME: This is a system error based on errno
             throw context.runtime.newSystemCallError("mkdir failed");
         }
 
         return asFixnum(context, 0);
+    }
+
+    /**
+     * Creates <code>path</code> and any missing parents. Only the last directory gets
+     * <code>mode</code>, and the parents get 0777.
+     */
+    @CRuby(value = "nogvl_makedirs", file = "dir.c")
+    private static IRubyObject makeDirectories(ThreadContext context, String path, int mode) {
+        if (path.startsWith("uri:")) throw context.runtime.newErrnoEACCESError(path);
+
+        String dir = dirFromPath(path, context.runtime);
+        POSIX posix = context.runtime.getPosix();
+        String cwd = context.runtime.getCurrentDirectory();
+        int root = skipPrefixRoot(dir);
+        int end = pathEnd(dir);
+        int p = end;
+
+        int errno = makeDirectory(posix, absolutePath(cwd, dir.substring(0, end)), mode);
+        if (errno == 0) return asFixnum(context, 0);
+
+        while (errno == Errno.ENOENT.intValue()) {
+            int parent = lastSeparator(dir, root, p);
+            if (parent < 0) break;
+            p = parent;
+            errno = makeDirectory(posix, absolutePath(cwd, dir.substring(0, p)), 0777);
+        }
+
+        while (errno == 0 && p < end) {
+            while (p < end && isDirSeparator(dir.charAt(p))) p++;
+            while (p < end && !isDirSeparator(dir.charAt(p))) p++;
+            errno = makeDirectory(posix, absolutePath(cwd, dir.substring(0, p)), p < end ? 0777 : mode);
+        }
+
+        if (errno != 0) throw context.runtime.newErrnoFromInt(errno, path);
+        return asFixnum(context, 0);
+    }
+
+    /**
+     * Creates one directory. Returns 0 if it was created or is already a directory, otherwise errno.
+     */
+    @CRuby(value = "makedirs_1", file = "dir.c")
+    private static int makeDirectory(POSIX posix, String path, int mode) {
+        int ret = posix.isNative() ? posix.libc().mkdir(path, mode) : posix.mkdir(path, mode);
+        if (ret == 0) return 0;
+
+        int errno = posix.errno();
+        if (errno != Errno.EEXIST.intValue()) return errno;
+
+        FileStat stat = posix.allocateStat();
+        return posix.stat(path, stat) == 0 && stat.isDirectory() ? 0 : errno;
+    }
+
+    // Unlike POSIX.rmdir, this returns -1 instead of raising, so callers can check errno.
+    private static int removeDirectory(POSIX posix, String path) {
+        return posix.isNative() ? posix.libc().rmdir(path) : posix.rmdir(path);
+    }
+
+    // Leaves "" alone so that it still fails with ENOENT.
+    private static String absolutePath(String cwd, String path) {
+        if (path.isEmpty() || new File(path).isAbsolute()) return path;
+        return cwd + File.separatorChar + path;
+    }
+
+    private static boolean isDirSeparator(char c) {
+        return c == '/' || Platform.IS_WINDOWS && c == '\\';
+    }
+
+    /**
+     * Returns the index after the root of <code>path</code>: any drive letter and leading separators.
+     */
+    @CRuby(value = "rb_enc_path_skip_prefix_root", file = "file.c", note = "without UNC prefixes")
+    private static int skipPrefixRoot(String path) {
+        int i = 0;
+        int length = path.length();
+        if (Platform.IS_WINDOWS && length >= 2 && Character.isLetter(path.charAt(0)) && path.charAt(1) == ':') i = 2;
+        while (i < length && isDirSeparator(path.charAt(i))) i++;
+        return i;
+    }
+
+    /**
+     * Returns the end of <code>path</code> without trailing separators, keeping a lone root separator.
+     */
+    @CRuby(value = "rb_enc_path_end", file = "file.c")
+    private static int pathEnd(String path) {
+        int end = path.length();
+        int start = end > 0 && isDirSeparator(path.charAt(0)) ? 1 : 0;
+        while (end > start && isDirSeparator(path.charAt(end - 1))) end--;
+        return end;
+    }
+
+    /**
+     * Returns the index of the last run of separators between <code>start</code> and <code>end</code>
+     * that is followed by a path component, or -1 if there is none.
+     */
+    @CRuby(value = "enc_path_last_separator", file = "file.c")
+    private static int lastSeparator(String path, int start, int end) {
+        int last = -1;
+        int i = start;
+        while (i < end) {
+            if (isDirSeparator(path.charAt(i))) {
+                int run = i++;
+                while (i < end && isDirSeparator(path.charAt(i))) i++;
+                if (i >= end) break;
+                last = run;
+            } else {
+                i++;
+            }
+        }
+        return last;
     }
 
     /**
