@@ -20,4 +20,15 @@ describe "ThreadGroup#list" do
     th1.run; th1.join
     th2.run; th2.join
   end
+
+  it "does not include threads for suspended fibers" do
+    threads = ThreadGroup::Default.list
+    fiber = Fiber.new { Fiber.yield }
+    fiber.resume
+    begin
+      (ThreadGroup::Default.list - threads).should == []
+    ensure
+      fiber.resume
+    end
+  end
 end

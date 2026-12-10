@@ -563,7 +563,7 @@ public class ThreadFiber extends RubyObject implements ExecutionContext {
         while (!retried) {
             try {
                 FIBER_LAUNCHER.accept(context.runtime, () -> {
-                    ThreadContext ctxt = context.runtime.getCurrentContext();
+                    ThreadContext ctxt = RubyThread.adoptFiberThread(context.runtime).getContext();
                     ctxt.setFiber(data.fiber.get());
                     ctxt.useRecursionGuardsFrom(data.parent.getContext());
                     RubyThread rubyThread = ctxt.getThread();
