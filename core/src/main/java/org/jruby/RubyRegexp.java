@@ -344,8 +344,11 @@ public class RubyRegexp extends RubyObject implements ReOptions, EncodingCapable
         }
     }
 
+    // Used by Date's parser. Frozen like every other Regexp of class Regexp.
     public static RubyRegexp newRegexp(Ruby runtime, ByteList pattern) {
-        return new RubyRegexp(runtime, pattern);
+        RubyRegexp regexp = new RubyRegexp(runtime, pattern);
+        regexp.setFrozen(true);
+        return regexp;
     }
 
     // Used by MatchData#regexp. The result is always a Regexp, so it is frozen like one made by regexpInitialize.
