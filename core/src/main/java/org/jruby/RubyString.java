@@ -184,6 +184,7 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
     private static final byte[] SCRUB_REPL_UTF32BE = new byte[]{(byte)0x00, (byte)0x00, (byte)0xFF, (byte)0xFD};
     private static final byte[] SCRUB_REPL_UTF32LE = new byte[]{(byte)0xFD, (byte)0xFF, (byte)0x00, (byte)0x00};
     private static final byte[] FORCE_ENCODING_BYTES = ".force_encoding(\"".getBytes();
+    private static final byte[] DUP_BYTES = ".dup".getBytes();
 
     // This mimicks STR_BUF_MIN_SIZE (although MRI currently uses 16) but as we use ByteList we have paths
     // which use private DEFAULT_SIZE in ByteList (which happens to be 4).  MRI now has a lot of logic
@@ -2372,7 +2373,8 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
         Encoding enc = value.getEncoding();
 
         if (!enc.isAsciiCompatible()) {
-            result.cat(".force_encoding(\"".getBytes());
+            result.cat(DUP_BYTES);
+            result.cat(FORCE_ENCODING_BYTES);
             result.cat(enc.getName());
             result.cat((byte)'"').cat((byte)')');
             enc = ASCII;
@@ -2419,6 +2421,10 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
                     int size;
 
                     if (utf8[0]) throw runtimeError(context, "dumped string contained Unicode escape but used force_encoding");
+
+                    // MRI accepts both "...".dup.force_encoding("...") and the older "...".force_encoding("...")
+                    size = DUP_BYTES.length;
+                    if (s_end - s[0] > size && ByteList.memcmp(sBytes, s[0], DUP_BYTES, 0, size) == 0) s[0] += size;
 
                     size = FORCE_ENCODING_BYTES.length;
                     if (s_end - s[0] <= size) return invalidFormat(context);

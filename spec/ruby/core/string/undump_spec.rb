@@ -389,6 +389,12 @@ describe "String#undump" do
     '"\\bv".force_encoding("UTF-16BE")'.undump.should == "\u0876".encode('utf-16be')
   end
 
+  it "undumps a non ASCII-compatible string dumped with .dup.force_encoding(name)" do
+    s = '"\\bv".dup.force_encoding("UTF-16BE")'.undump
+    s.should == "\u0876".encode('utf-16be')
+    s.encoding.should == Encoding::UTF_16BE
+  end
+
   it "returns a String in the same encoding as self" do
     '"foo"'.encode("ISO-8859-1").undump.encoding.should == Encoding::ISO_8859_1
     '"foo"'.encode('windows-1251').undump.encoding.should == Encoding::Windows_1251
@@ -424,6 +430,8 @@ describe "String#undump" do
       -> { '"".force_encoding("BINARY"'.undump }.should raise_error(RuntimeError, /invalid dumped string/)
       -> { '"".force_encoding("Unknown")'.undump }.should raise_error(RuntimeError, /dumped string has unknown encoding name/)
       -> { '"".force_encoding()'.undump }.should raise_error(RuntimeError, /invalid dumped string/)
+      -> { '"".dup'.undump }.should raise_error(RuntimeError, /invalid dumped string/)
+      -> { '"".dup.dup.force_encoding("UTF-16BE")'.undump }.should raise_error(RuntimeError, /invalid dumped string/)
     end
 
     it "raises RuntimeError if string contains \0 character" do
