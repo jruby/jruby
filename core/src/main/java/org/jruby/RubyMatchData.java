@@ -302,11 +302,15 @@ public class RubyMatchData extends RubyObject {
         return regexPattern;
     }
 
+    // Only a match made with a String pattern (sub, gsub, scan, partition...) has no Regexp yet. As in CRuby's
+    // match_regexp, compile the quoted matched text, so the result is the same as Regexp.new(Regexp.escape(text)).
+    @CRuby(value = "match_regexp", file = "re.c")
     private RubyRegexp getRegexp(ThreadContext context) {
         RubyRegexp regexp = this.regexp;
         if (regexp != null) return regexp;
-        final Regex pattern = getPattern(context);
-        return this.regexp = RubyRegexp.newRegexp(context.runtime, (ByteList) pattern.getUserObject(), pattern);
+        RubyString matched = (RubyString) RubyRegexp.nth_match(context, 0, this);
+        RubyString quoted = RubyRegexp.quote(context, context.runtime.getRegexp(), matched);
+        return this.regexp = RubyRegexp.newRegexpFromStr(context.runtime, quoted, 0);
     }
 
     private RubyArray<?> match_array(ThreadContext context, int start) {
