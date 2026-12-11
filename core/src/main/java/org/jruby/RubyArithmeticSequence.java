@@ -199,13 +199,16 @@ public class RubyArithmeticSequence extends RubyObject {
             long i = bb.getValue();
             long unit = ss.getValue();
             ary = allocArray(context, n);
-            while (n > 0 && fixable(context.runtime, i)) {
+            while (n > 0) {
                 ary.append(context, asFixnum(context, i));
-                i += unit;  /* FIXABLE + FIXABLE never overflow; */
                 --n;
+                long next = i + unit;
+                // unlike CRuby, Fixnums use the whole long range, so this add can overflow
+                if (((i ^ next) & (unit ^ next)) < 0) break;
+                i = next;
             }
             if (n > 0) {
-                b = asFixnum(context, i);
+                b = asFixnum(context, i).op_plus(context, s);
                 while (n > 0) {
                     ary.append(context, b);
                     b = ((RubyInteger)b).op_plus(context, s);
