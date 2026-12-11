@@ -64,6 +64,12 @@ describe :kernel_raise, shared: true do
     -> { @object.raise("a bad thing") }.should.raise(RuntimeError, "a bad thing")
   end
 
+  it "raises a RuntimeError with the message converted by #to_str if an object responding to #to_str is given" do
+    message = mock("raise message")
+    message.should_receive(:to_str).and_return("a bad thing")
+    -> { @object.raise(message) }.should.raise(RuntimeError, "a bad thing")
+  end
+
   it "passes no arguments to the constructor when given only an exception class" do
     klass = Class.new(Exception) do
       def initialize
