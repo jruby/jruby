@@ -117,6 +117,12 @@ describe "IO#readlines" do
       @io.readlines(chomp: true).should == IOSpecs.lines_without_newline_characters
     end
 
+    it "does not take options from an object responding to #to_hash" do
+      options = mock("options")
+      options.should_not_receive(:to_hash)
+      -> { @io.readlines(options) }.should raise_error(TypeError)
+    end
+
     it "raises exception when options passed as Hash" do
       -> { @io.readlines({ chomp: true }) }.should raise_error(TypeError)
 

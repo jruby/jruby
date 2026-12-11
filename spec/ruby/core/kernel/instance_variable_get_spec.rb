@@ -39,6 +39,14 @@ describe "Kernel#instance_variable_get" do
     -> { @obj.instance_variable_get(obj) }.should raise_error(NameError)
   end
 
+  it "raises a NameError with the converted name when the conversion result is not allowed" do
+    obj = mock("instance variable name")
+    obj.should_receive(:to_str).and_return("test")
+    -> { @obj.instance_variable_get(obj) }.should raise_error(NameError, /test/) { |e|
+      e.name.to_s.should == "test"
+    }
+  end
+
   it "raises a NameError when passed just '@'" do
     obj = mock("to_str")
     obj.stub!(:to_str).and_return('@')

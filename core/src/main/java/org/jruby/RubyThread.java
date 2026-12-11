@@ -92,6 +92,7 @@ import org.jruby.runtime.backtrace.FrameType;
 import org.jruby.runtime.backtrace.RubyStackTraceElement;
 import org.jruby.runtime.builtin.IRubyObject;
 import org.jruby.util.ByteList;
+import org.jruby.util.TypeConverter;
 import org.jruby.util.io.BlockingIO;
 import org.jruby.util.io.ChannelFD;
 import org.jruby.util.io.OpenFile;
@@ -1546,10 +1547,12 @@ public class RubyThread extends RubyObject implements ExecutionContext {
         IRubyObject tmp;
         final RubyException exception;
         if (args.length == 1) {
-            if (arg instanceof RubyString) {
-                tmp = runtimeErrorClass(context).newInstance(context, args, Block.NULL_BLOCK);
-            } else if (arg instanceof ConcreteJavaProxy ) {
+            IRubyObject message;
+            if (arg instanceof ConcreteJavaProxy ) {
                 return arg;
+            } else if ((message = TypeConverter.checkStringType(context.runtime, arg)) != context.nil) {
+                // MRI: make_exception, a single argument that converts with to_str is the message of a RuntimeError
+                tmp = runtimeErrorClass(context).newInstance(context, message, Block.NULL_BLOCK);
             } else {
                 if (!arg.respondsTo("exception")) throw typeError(context, "exception class/object expected");
                 tmp = arg.callMethod(context, "exception");

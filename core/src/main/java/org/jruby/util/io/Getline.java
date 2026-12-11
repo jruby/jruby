@@ -178,14 +178,16 @@ public class Getline {
                 break;
         }
 
-        if (optArg instanceof RubyHash && !keywords) {
+        if (keywords) {
+            opt = ArgsUtil.getOptionsArg(context, optArg);
+        } else {
+            // MRI: prepare_getline_args takes options only as keywords, so the last argument is a separator or limit.
             // We get args from multiple sources so we are form-fitting this as if we are processing it from
             // the original method.  We should not be doing this processing this deep into this IO processing.
             if (argc == 3) throw argumentError(context, argc, 0, 2);
 
-            throw typeError(context, "no implicit conversion of Hash into Integer");
+            opt = nil;
         }
-        opt = ArgsUtil.getOptionsArg(context, optArg);
 
         if (opt == nil) {
             if (argc == 1) {
