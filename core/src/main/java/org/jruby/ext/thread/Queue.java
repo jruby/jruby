@@ -270,9 +270,8 @@ public class Queue extends RubyObject implements DataType {
                         undefMethods(context, "initialize_copy"));
     }
 
-    public static RubyClass setupError(ThreadContext context, RubyClass Queue, RubyClass StopIteration, RubyClass Object) {
-        return (RubyClass) Object.setConstant(context, "ClosedQueueError",
-                Queue.defineClassUnder(context, "ClosedQueueError", StopIteration, StopIteration.getAllocator()));
+    public static RubyClass setupError(ThreadContext context, RubyClass StopIteration, RubyClass Object) {
+        return Object.defineClassUnder(context, "ClosedQueueError", StopIteration, StopIteration.getAllocator());
     }
 
     @JRubyMethod(visibility = Visibility.PRIVATE)
