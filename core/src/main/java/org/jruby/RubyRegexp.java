@@ -283,18 +283,34 @@ public class RubyRegexp extends RubyObject implements ReOptions, EncodingCapable
         this.options = options;
     }
 
-    private RubyRegexp(Ruby runtime, ByteList str) {
-        this(runtime);
-        assert str != null;
-        this.str = str;
-        this.pattern = getRegexpFromCache(runtime, str, str.getEncoding(), RegexpOptions.NULL_OPTIONS);
-    }
+    /**
+     * An instance of Regexp itself made by JRuby rather than by Regexp.allocate: a literal, a Regexp built from a
+     * String pattern, or MatchData#regexp. Instances of Regexp are always frozen, so this one is frozen from the
+     * start and cannot be unfrozen. Regexp.new, dup, clone and Marshal.load allocate and then initialize a plain
+     * RubyRegexp, which regexpInitialize freezes.
+     */
+    static final class FrozenRegexp extends RubyRegexp {
+        // Regexp.new-style initialization from source, as in rb_reg_initialize.
+        FrozenRegexp(Ruby runtime, ByteList str, Encoding enc, RegexpOptions options) {
+            super(runtime);
+            super.initializePattern(runtime, str, enc, options, null);
+        }
 
-    private RubyRegexp(Ruby runtime, ByteList str, RegexpOptions options) {
-        this(runtime);
-        assert str != null;
+        // An already compiled pattern.
+        FrozenRegexp(Ruby runtime, ByteList str, Regex pattern, RegexpOptions options) {
+            super(runtime, pattern, str, options);
+            assert str != null;
+        }
 
-        regexpInitialize(str, str.getEncoding(), options, null);
+        @Override
+        public boolean isFrozen() {
+            return true;
+        }
+
+        @Override
+        public void setFrozen(boolean frozen) {
+            // ignore, cannot be unfrozen
+        }
     }
 
     // used only by the compiler/interpreter (will set the literal flag)
@@ -310,7 +326,7 @@ public class RubyRegexp extends RubyObject implements ReOptions, EncodingCapable
     // used only by the compiler/interpreter (will set the literal flag)
     public static RubyRegexp newRegexp(Ruby runtime, ByteList pattern, RegexpOptions options) {
         try {
-            return new RubyRegexp(runtime, pattern, options.clone());
+            return newFrozenRegexp(runtime, pattern, options.clone());
         } catch (RaiseException re) {
             throw runtime.newSyntaxError(re.getMessage());
         }
@@ -322,13 +338,13 @@ public class RubyRegexp extends RubyObject implements ReOptions, EncodingCapable
      * have this extra source info in the error message
      */
     public static RubyRegexp newRegexpParser(Ruby runtime, ByteList pattern, RegexpOptions options) {
-        return new RubyRegexp(runtime, pattern, options.clone());
+        return newFrozenRegexp(runtime, pattern, options.clone());
     }
 
     // used only by the compiler/interpreter (will set the literal flag)
     public static RubyRegexp newDRegexp(Ruby runtime, RubyString pattern, RegexpOptions options) {
         try {
-            return new RubyRegexp(runtime, pattern.getByteList(), options.clone());
+            return newFrozenRegexp(runtime, pattern.getByteList(), options.clone());
         } catch (RaiseException re) {
             throw runtime.newRegexpError(re.getMessage());
         }
@@ -338,25 +354,24 @@ public class RubyRegexp extends RubyObject implements ReOptions, EncodingCapable
     public static RubyRegexp newDRegexp(Ruby runtime, RubyString pattern, int joniOptions) {
         try {
             RegexpOptions options = RegexpOptions.fromJoniOptions(joniOptions);
-            return new RubyRegexp(runtime, pattern.getByteList(), options);
+            return newFrozenRegexp(runtime, pattern.getByteList(), options);
         } catch (RaiseException re) {
             throw runtime.newRegexpError(re.getMessage());
         }
     }
 
-    public static RubyRegexp newRegexp(Ruby runtime, ByteList pattern) {
-        return new RubyRegexp(runtime, pattern);
+    private static RubyRegexp newFrozenRegexp(Ruby runtime, ByteList pattern, RegexpOptions options) {
+        return new FrozenRegexp(runtime, pattern, pattern.getEncoding(), options);
     }
 
-    // Used by MatchData#regexp. The result is always a Regexp, so it is frozen like one made by regexpInitialize.
+    public static RubyRegexp newRegexp(Ruby runtime, ByteList pattern) {
+        Regex regex = getRegexpFromCache(runtime, pattern, pattern.getEncoding(), RegexpOptions.NULL_OPTIONS);
+        return new FrozenRegexp(runtime, pattern, regex, new RegexpOptions());
+    }
+
+    // Used by MatchData#regexp.
     static RubyRegexp newRegexp(Ruby runtime, ByteList str, Regex pattern) {
-        RubyRegexp regexp = new RubyRegexp(runtime);
-        assert str != null;
-        regexp.str = str;
-        regexp.options = RegexpOptions.fromJoniOptions(pattern.getOptions());
-        regexp.pattern = pattern;
-        regexp.setFrozen(true);
-        return regexp;
+        return new FrozenRegexp(runtime, str, pattern, RegexpOptions.fromJoniOptions(pattern.getOptions()));
     }
 
     // internal usage (Complex/Rational)
@@ -371,9 +386,8 @@ public class RubyRegexp extends RubyObject implements ReOptions, EncodingCapable
     @CRuby(value = "rb_reg_new_str", file = "re.c")
     public static RubyRegexp newRegexpFromStr(Ruby runtime, RubyString s, int options) {
         var context = runtime.getCurrentContext();
-        RubyRegexp re = (RubyRegexp)runtime.getRegexp().allocate(context);
-        re.regexpInitializeString(context, s, RegexpOptions.fromJoniOptions(options), null);
-        return re;
+        RegexpOptions regexpOptions = RegexpOptions.fromJoniOptions(options);
+        return new FrozenRegexp(runtime, s.getByteList(), encodingForString(context, s, regexpOptions), regexpOptions);
     }
 
     @Deprecated(since = "10.0.0.0")
@@ -942,9 +956,15 @@ public class RubyRegexp extends RubyObject implements ReOptions, EncodingCapable
         return regexpInitialize(regexp.str, regexp.getEncoding(), newOptions, timeoutProvided != null ? timeoutProvided : regexp.timeout);
     }
 
-    @CRuby(value = "rb_reg_initialize_str", file = "re.c")
+    @CRuby(value = "rb_reg_initialize_str", file = "re.c", note = "literal check")
     private RubyRegexp regexpInitializeString(ThreadContext context, RubyString str, RegexpOptions options, IRubyObject timeout) {
         if (isLiteral()) throw context.runtime.newFrozenError(this);
+        return regexpInitialize(str.getByteList(), encodingForString(context, str, options), options, timeout);
+    }
+
+    // The encoding of a Regexp made from the String str.
+    @CRuby(value = "rb_reg_initialize_str", file = "re.c", note = "encoding of the pattern")
+    private static Encoding encodingForString(ThreadContext context, RubyString str, RegexpOptions options) {
         ByteList bytes = str.getByteList();
         Encoding enc = bytes.getEncoding();
         if (options.isEncodingNone()) {
@@ -955,14 +975,14 @@ public class RubyRegexp extends RubyObject implements ReOptions, EncodingCapable
                 enc = ASCIIEncoding.INSTANCE;
             }
         }
-        return regexpInitialize(bytes, enc, options, timeout);
+        return enc;
     }
 
     @Deprecated(since = "10.0.0.0")
     public final RubyRegexp regexpInitialize(ByteList bytes, Encoding enc, RegexpOptions options) {
         return regexpInitialize(bytes, enc, options, null);
     }
-    @CRuby(value = "rb_reg_initialize", file = "re.c")
+    @CRuby(value = "rb_reg_initialize", file = "re.c", note = "checks and freeze; see initializePattern")
     public final RubyRegexp regexpInitialize(ByteList bytes, Encoding enc, RegexpOptions options, IRubyObject timeout) {
         Ruby runtime = metaClass.runtime;
 
@@ -971,6 +991,16 @@ public class RubyRegexp extends RubyObject implements ReOptions, EncodingCapable
         //if (isLiteral()) throw runtime.newSecurityError("can't modify literal regexp");
         if (pattern != null) throw typeError(runtime.getCurrentContext(), "already initialized regexp");
 
+        initializePattern(runtime, bytes, enc, options, timeout);
+
+        // Instances of Regexp itself are always frozen. Subclass instances are not, for compatibility.
+        if (getMetaClass() == runtime.getRegexp()) setFrozen(true);
+        return this;
+    }
+
+    // FrozenRegexp is always frozen, so it calls this instead of regexpInitialize.
+    @CRuby(value = "rb_reg_initialize", file = "re.c", note = "after the frozen and initialized checks")
+    private void initializePattern(Ruby runtime, ByteList bytes, Encoding enc, RegexpOptions options, IRubyObject timeout) {
         this.options = options;
         this.timeout = processTimeoutArg(runtime.getCurrentContext(), timeout);
         if (enc.isDummy()) RegexpSupport.raiseRegexpError(runtime, bytes, enc, options, "can't make regexp with dummy encoding");
@@ -996,10 +1026,6 @@ public class RubyRegexp extends RubyObject implements ReOptions, EncodingCapable
         pattern = getRegexpFromCache(runtime, unescaped, enc, options);
         assert bytes != null;
         str = bytes;
-
-        // Instances of Regexp itself are always frozen. Subclass instances are not, for compatibility.
-        if (getMetaClass() == runtime.getRegexp()) setFrozen(true);
-        return this;
     }
 
     @JRubyMethod
