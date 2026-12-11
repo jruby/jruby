@@ -407,7 +407,8 @@ public class RubyException extends RubyObject {
     @JRubyMethod(name = "to_s")
     public IRubyObject to_s(ThreadContext context) {
         final IRubyObject msg = getMessage();
-        return !msg.isNil() ? msg.asString() : newString(context, getMetaClass().getRealClass().getName(context));
+        // MRI: exc_to_s converts the message with rb_String (to_str, then to_s)
+        return !msg.isNil() ? RubyKernel.new_string(context, this, msg) : newString(context, getMetaClass().getRealClass().getName(context));
     }
 
     @JRubyMethod(name = "message")

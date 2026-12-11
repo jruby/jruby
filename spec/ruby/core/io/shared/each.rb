@@ -180,6 +180,12 @@ describe :io_each, shared: true do
       @io.send(@method, chomp: true).to_a.should == IOSpecs.lines_without_newline_characters
     end
 
+    it "does not take options from an object responding to #to_hash" do
+      options = mock("options")
+      options.should_not_receive(:to_hash)
+      -> { @io.send(@method, options) { |s| } }.should raise_error(TypeError)
+    end
+
     it "raises exception when options passed as Hash" do
       -> {
         @io.send(@method, { chomp: true }) { |s| }

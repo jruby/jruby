@@ -155,6 +155,12 @@ describe "IO#gets" do
       @io.gets(chomp: true).should == IOSpecs.lines_without_newline_characters[0]
     end
 
+    it "does not take options from an object responding to #to_hash" do
+      options = mock("options")
+      options.should_not_receive(:to_hash)
+      -> { @io.gets(options) }.should raise_error(TypeError)
+    end
+
     it "raises exception when options passed as Hash" do
       -> { @io.gets({ chomp: true }) }.should raise_error(TypeError)
 
