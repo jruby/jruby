@@ -314,18 +314,18 @@ jobs:
       - name: sequel
         run: tool/sequel-github-actions.sh
 
-#  concurrent-ruby:
-#    runs-on: ubuntu-latest
-#
-#    steps:
-#      - name: checkout
-#        uses: actions/checkout@v6
-#      - name: bootstrap
-#        uses: ./.github/actions/bootstrap
-#        with:
-#          distribution: 'temurin'
-#      - name: concurrent-ruby
-#        run: tool/concurrent-ruby-github-actions.sh
+  concurrent-ruby:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: checkout
+        uses: actions/checkout@v6
+      - name: bootstrap
+        uses: ./.github/actions/bootstrap
+        with:
+          distribution: 'temurin'
+      - name: concurrent-ruby
+        run: tool/concurrent-ruby-github-actions.sh
 
   manpage:
     runs-on: ubuntu-latest
@@ -386,7 +386,7 @@ jobs:
     permissions:
       contents: read
     if: ${{ github.ref == 'refs/heads/master' && github.repository == 'jruby/jruby' }}
-    needs: [mvn-test, mvn-test-extended, mvn-test-windows, dependency-check, rake-test, rake-test-indy-off, rake-test, test-versions, sequel, jruby-tests-dev, regression-specs-jit]
+    needs: [mvn-test, mvn-test-extended, mvn-test-windows, dependency-check, rake-test, rake-test-indy-off, rake-test, test-versions, sequel, concurrent-ruby, jruby-tests-dev, regression-specs-jit]
     uses: ./.github/workflows/snapshot-publish.yml
     with:
       javaLevel: 21
