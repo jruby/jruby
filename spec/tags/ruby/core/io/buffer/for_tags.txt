@@ -1,4 +1,1 @@
-fails:IO::Buffer.for without a block creates an external, read-only buffer
-fails:IO::Buffer.for with a block frees the buffer at the end of the block
 fails:IO::Buffer.for with a block if string is not frozen locks the original string to prevent modification
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer.for with a block invalidates slices when the block ends

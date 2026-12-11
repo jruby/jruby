@@ -125,6 +125,37 @@ ruby_version_is "4.1" do
       end
     end
 
+    it "preserves the concrete Storage subclass in new, for and string" do
+      subclass = Class.new(IO::Buffer::Storage) do
+        attr_reader :tag
+
+        def initialize(size, tag:)
+          super(size)
+          @tag = tag
+        end
+      end
+
+      buffer = subclass.new(4, tag: :custom)
+      begin
+        buffer.class.should == subclass
+        buffer.tag.should == :custom
+      ensure
+        buffer.free
+      end
+
+      subclass = Class.new(IO::Buffer::Storage)
+      subclass.for("abc").class.should == subclass
+      subclass.string(3) { |buffer| buffer.class.should == subclass }
+    end
+
+    it "constructs Slice subclasses without storage factories" do
+      subclass = Class.new(IO::Buffer::Slice)
+      slice = subclass.new(@buffer, 1, 2)
+      slice.class.should == subclass
+      slice.get_string.should == "bc"
+      [:for, :map, :string].each { |method| subclass.respond_to?(method).should == false }
+    end
+
     it "constructs a Slice relative to an explicit parent" do
       child = IO::Buffer::Slice.new(@slice, 1, 2)
       child.source.should.equal?(@slice)

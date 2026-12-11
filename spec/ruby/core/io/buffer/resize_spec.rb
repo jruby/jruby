@@ -165,6 +165,14 @@ describe "IO::Buffer#resize" do
 
   ruby_version_is "4.1" do
     context "with a slice of a buffer" do
+      it "does not let #each_byte read past the memory it resolved when the slice grows" do
+        @buffer = IO::Buffer.new(8)
+        slice = @buffer.slice(0, 2)
+        count = mock("count")
+        count.define_singleton_method(:to_int) { slice.resize(8); 4 }
+        -> { slice.each_byte(0, count) { } }.should.raise(ArgumentError)
+      end
+
       it "keeps an empty view valid when its source is null" do
         @buffer = IO::Buffer.new(0)
         slice = @buffer.slice(0, 0)

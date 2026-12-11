@@ -457,6 +457,8 @@ public final class Ruby implements Constantizable {
         ioClass = RubyIO.createIOClass(context, objectClass, enumerableModule);
         ioBufferClass = Options.FIBER_SCHEDULER.load() ?
             RubyIOBuffer.createIOBufferClass(context, objectClass, comparableModule, ioClass) : null;
+        ioBufferStorageClass = ioBufferClass != null ? RubyIOBuffer.createIOBufferStorageClass(context, ioBufferClass) : null;
+        ioBufferSliceClass = ioBufferClass != null ? RubyIOBuffer.createIOBufferSliceClass(context, ioBufferClass) : null;
         structClass = profile.allowClass("Struct") ? RubyStruct.createStructClass(context, objectClass, enumerableModule) : null;
         bindingClass = profile.allowClass("Binding") ? RubyBinding.createBindingClass(context, objectClass) : null;
         // Math depends on all numeric types
@@ -2174,6 +2176,14 @@ public final class Ruby implements Constantizable {
 
     public RubyClass getIOBuffer() {
         return ioBufferClass;
+    }
+
+    public RubyClass getIOBufferStorage() {
+        return ioBufferStorageClass;
+    }
+
+    public RubyClass getIOBufferSlice() {
+        return ioBufferSliceClass;
     }
 
     public RubyClass getThread() {
@@ -5359,6 +5369,8 @@ public final class Ruby implements Constantizable {
     private final RubyClass fileStatClass;
     private final RubyClass ioClass;
     private final RubyClass ioBufferClass;
+    private final RubyClass ioBufferStorageClass;
+    private final RubyClass ioBufferSliceClass;
     private final RubyClass threadClass;
     private final RubyClass threadGroupClass;
     private final RubyClass structClass;
