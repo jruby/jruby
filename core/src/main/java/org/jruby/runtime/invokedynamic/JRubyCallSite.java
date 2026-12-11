@@ -56,6 +56,8 @@ public class JRubyCallSite extends MutableCallSite {
     private final int arity;
 
     CacheEntry entry = CacheEntry.NULL_CACHE;
+    // times MathLinker bound this site; races only make the count inexact
+    int binds;
 
     JRubyCallSite(Lookup lookup, MethodType type, CallType callType, String file, int line, String name) {
         super(type);

@@ -1633,6 +1633,18 @@ modes.each do |mode|
       end
     end
 
+    it "binds operator calls again after a method change" do
+      run(<<~'RUBY') do |x|
+        def __ops(a, b, c) = [a + c, a + 1, a - 2, b + 1.5, b * 2.0]
+        __ops(3, 0.5, 4)
+        Object.define_method(:__relink_op_spec) {}
+        Object.send(:remove_method, :__relink_op_spec)
+        [__ops(3, 0.5, 4), __ops(2**62, 2.0, 2**62)]
+      RUBY
+        expect(x).to eq [[7, 4, 1, 2.0, 1.0], [2**63, 2**62 + 1, 2**62 - 2, 3.5, 4.0]]
+      end
+    end
+
     it "compiles an operator call with a non-literal argument whose first call is not on Fixnums" do
       run(<<~'RUBY') do |x|
         def __plus(a, b) = a + b
