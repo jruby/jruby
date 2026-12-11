@@ -56,6 +56,12 @@ describe "String#center with length, padding" do
     "_".center(obj, "o").should == "o_o"
   end
 
+  it "raises a RangeError if #to_int returns an Integer that does not fit in a long" do
+    obj = mock('integer')
+    obj.should_receive(:to_int).and_return(2**64)
+    -> { "abc".center(obj) }.should raise_error(RangeError)
+  end
+
   it "raises a TypeError when length can't be converted to an integer" do
     -> { "hello".center("x")       }.should raise_error(TypeError)
     -> { "hello".center("x", "y")  }.should raise_error(TypeError)

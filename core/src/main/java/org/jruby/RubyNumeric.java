@@ -291,7 +291,8 @@ public class RubyNumeric extends RubyObject {
         var context = arg.getRuntime().getCurrentContext();
         if (arg.isNil()) throw typeError(context, "no implicit conversion from nil to integer");
 
-        return ((RubyInteger) TypeConverter.convertToType(arg, integerClass(context), "to_int")).asLong(context);
+        // MRI: rb_num2long converts again, so a Bignum from to_int raises RangeError
+        return num2long(TypeConverter.convertToType(arg, integerClass(context), "to_int"));
     }
 
     @Deprecated(since = "10.0.0.0")
