@@ -126,6 +126,7 @@ import org.jruby.runtime.marshal.MarshalDumper;
 import org.jruby.runtime.marshal.MarshalLoader;
 import org.jruby.runtime.opto.Invalidator;
 import org.jruby.runtime.opto.OptoFactory;
+import org.jruby.runtime.opto.SwitchPointInvalidator;
 import org.jruby.runtime.profile.MethodEnhancer;
 import org.jruby.util.RubyStringBuilder;
 import org.jruby.util.ByteList;
@@ -1327,7 +1328,7 @@ public class RubyModule extends RubyObject {
 
         synchronized (getRuntime().getHierarchyLock()) {
             if (hasModuleInPrepends(module)) {
-                invalidateCacheDescendants(context);
+                invalidateMethodCache(context);
                 return;
             }
 
@@ -1353,7 +1354,7 @@ public class RubyModule extends RubyObject {
                 });
             }
 
-            invalidateCacheDescendants(context);
+            invalidateMethodCache(context);
             invalidateConstantCacheForModuleInclusion(context, module);
             context.runtime.recheckBuiltins(this, module);
         }
@@ -1406,7 +1407,7 @@ public class RubyModule extends RubyObject {
                 });
             }
 
-            invalidateCacheDescendants(context);
+            invalidateMethodCache(context);
             invalidateConstantCacheForModuleInclusion(context, module);
             context.runtime.recheckBuiltins(this, module);
         }
@@ -2040,7 +2041,7 @@ public class RubyModule extends RubyObject {
         }
 
         synchronized (getRuntime().getHierarchyLock()) {
-            invalidateCacheDescendants(context);
+            invalidateMethodCache(context);
         }
 
         context.runtime.recheckBuiltins(getMethodLocation(), id);
@@ -2435,6 +2436,8 @@ public class RubyModule extends RubyObject {
      * @param context
      */
     public void invalidateMethodCache(ThreadContext context) {
+        switchPointInvalidator.invalidate();
+
         synchronized (getRuntime().getHierarchyLock()) {
             invalidateCacheDescendants(context);
         }
@@ -2895,7 +2898,7 @@ public class RubyModule extends RubyObject {
                 getMethodLocation().addMethod(context, name, newMethod);
             }
 
-            invalidateCacheDescendants(context);
+            invalidateMethodCache(context);
         }
     }
 
@@ -5703,7 +5706,7 @@ public class RubyModule extends RubyObject {
 
         RubyModule methodLocation = getMethodLocation();
         synchronized (context.runtime.getHierarchyLock()) {
-            methodLocation.invalidateCacheDescendants(context);
+            methodLocation.invalidateMethodCache(context);
         }
 
         return (T) this;
@@ -7071,6 +7074,9 @@ public class RubyModule extends RubyObject {
 
     // Invalidator used for method caches
     protected final Invalidator methodInvalidator;
+
+    // SwitchPoint invalidator for local invalidation
+    protected final SwitchPointInvalidator switchPointInvalidator = new SwitchPointInvalidator();
 
     // track last size to avoid thrashing
     private int lastInvalidatorSize = 4;

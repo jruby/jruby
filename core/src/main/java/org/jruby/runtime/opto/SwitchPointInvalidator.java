@@ -65,6 +65,10 @@ public class SwitchPointInvalidator implements Invalidator {
     }
     
     public synchronized Object getData() {
+        return getSwitchPoint();
+    }
+
+    public synchronized SwitchPoint getSwitchPoint() {
         SwitchPoint switchPoint = this.switchPoint;
         return switchPoint == DUMMY || switchPoint.hasBeenInvalidated() ? this.switchPoint = new SwitchPoint() : switchPoint;
     }

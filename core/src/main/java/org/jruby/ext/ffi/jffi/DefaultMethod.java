@@ -76,7 +76,7 @@ public class DefaultMethod extends DynamicMethod implements CacheableMethod {
         NativeInvoker invoker = getJITHandle().compile(getImplementationClass(), function, signature, getName());
         if (invoker != null) {
             compiledInvoker = invoker;
-            getImplementationClass().invalidateCacheDescendants(context);
+            getImplementationClass().invalidateMethodCache(context);
             return compiledInvoker;
         }
         
@@ -85,7 +85,7 @@ public class DefaultMethod extends DynamicMethod implements CacheableMethod {
         //
         if (getJITHandle().compilationFailed()) {
             compiledInvoker = defaultInvoker;
-            getImplementationClass().invalidateCacheDescendants(context);
+            getImplementationClass().invalidateMethodCache(context);
         }
         
         return defaultInvoker;
