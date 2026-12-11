@@ -146,6 +146,13 @@ describe :kernel_raise, shared: true do
     raised_exception.backtrace.should be_kind_of(Array)
   end
 
+  it "sets the backtrace of an exception object passed to raise and rescued with rescue nil" do
+    exception = RangeError.new("x")
+    (@object.raise(exception) rescue nil)
+    exception.backtrace.should be_kind_of(Array)
+    exception.backtrace.should_not be_empty
+  end
+
   it "allows Exception, message, and backtrace parameters" do
     -> do
       @object.raise(ArgumentError, "message", caller)
