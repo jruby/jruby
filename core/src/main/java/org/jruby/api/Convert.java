@@ -582,7 +582,8 @@ public class Convert {
     private static long toIntOther(ThreadContext context, IRubyObject arg) {
         if (arg.isNil()) throw typeError(context, "no implicit conversion from nil to integer");
 
-        return ((RubyInteger) TypeConverter.convertToType(arg, integerClass(context), "to_int")).asLong(context);
+        // MRI: rb_num2int uses rb_num2long, which converts again, so a Bignum from to_int raises RangeError
+        return toLong(context, TypeConverter.convertToType(arg, integerClass(context), "to_int"));
     }
 
 
