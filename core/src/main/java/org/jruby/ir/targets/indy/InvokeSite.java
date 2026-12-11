@@ -1457,8 +1457,16 @@ public abstract class InvokeSite extends MutableCallSite {
     }
 
     protected SmartHandle testTarget(IRubyObject self, RubyModule testClass) {
+        if (self instanceof RubyFixnum) {
+            // Fixnums have a Java subclass per value width, so test for any of them
+            return SmartBinder
+                    .from(signature.asFold(boolean.class))
+                    .permute("self")
+                    .cast(boolean.class, Object.class)
+                    .invoke(TEST_FIXNUM);
+        }
+
         if (self instanceof RubySymbol ||
-                self instanceof RubyFixnum ||
                 self instanceof RubyFloat ||
                 self instanceof RubyNil ||
                 self instanceof RubyBoolean.True ||
@@ -1603,6 +1611,11 @@ public abstract class InvokeSite extends MutableCallSite {
         return object.getClass() == clazz;
     }
 
+    @JIT
+    public static boolean testFixnum(Object object) {
+        return object instanceof RubyFixnum;
+    }
+
     public String toString() {
         return getClass().getName() + "[name=" + name() + ",arity=" + arity + ",type=" + type() + ",file=" + file + ",line=" + line + ']';
     }
@@ -1610,4 +1623,8 @@ public abstract class InvokeSite extends MutableCallSite {
     private static final MethodHandle TEST_CLASS = Binder
             .from(boolean.class, Object.class, Class.class)
             .invokeStaticQuiet(LOOKUP, InvokeSite.class, "testClass");
+
+    private static final MethodHandle TEST_FIXNUM = Binder
+            .from(boolean.class, Object.class)
+            .invokeStaticQuiet(LOOKUP, InvokeSite.class, "testFixnum");
 }
