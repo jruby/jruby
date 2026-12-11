@@ -283,7 +283,8 @@ public class RubyDir extends RubyObject implements Closeable {
 
         if (args.length == 1) {
             String dir = base == null || base.isEmpty() ? runtime.getCurrentDirectory() : base;
-            dirs = Dir.push_glob(runtime, dir, globArgumentAsByteList(context, args[0]), 0, options.sort);
+            int flags = base == null || base.isEmpty() ? 0 : Dir.FNM_GLOB_BASE;
+            dirs = Dir.push_glob(runtime, dir, globArgumentAsByteList(context, args[0]), flags, options.sort);
         } else {
             IRubyObject[] arefArgs;
             if (base != null) { // kwargs are present
@@ -294,7 +295,7 @@ public class RubyDir extends RubyObject implements Closeable {
             }
 
             String dir = base.isEmpty() ? runtime.getCurrentDirectory() : base;
-            dirs = dirGlobs(context, dir, arefArgs, 0, options.sort);
+            dirs = dirGlobs(context, dir, arefArgs, base.isEmpty() ? 0 : Dir.FNM_GLOB_BASE, options.sort);
         }
 
         return asRubyStringList(runtime, dirs);
@@ -338,11 +339,13 @@ public class RubyDir extends RubyObject implements Closeable {
         } else {
             IRubyObject tmp = args[0].checkArrayType();
             String dir = base == null || base.isEmpty() ? runtime.getCurrentDirectory() : base;
+            int flags = options.flags & ~Dir.FNM_GLOB_INTERNAL;
+            if (base != null && !base.isEmpty()) flags |= Dir.FNM_GLOB_BASE;
 
             if (tmp.isNil()) {
-                dirs = Dir.push_glob(runtime, dir, globArgumentAsByteList(context, args[0]), options.flags, options.sort);
+                dirs = Dir.push_glob(runtime, dir, globArgumentAsByteList(context, args[0]), flags, options.sort);
             } else {
-                dirs = dirGlobs(context, dir, ((RubyArray) tmp).toJavaArray(context), options.flags, options.sort);
+                dirs = dirGlobs(context, dir, ((RubyArray) tmp).toJavaArray(context), flags, options.sort);
             }
         }
 
