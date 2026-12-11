@@ -65,7 +65,6 @@ import java.math.BigInteger;
 import java.math.RoundingMode;
 
 import static org.jruby.RubyEnumerator.enumeratorizeWithSize;
-import static org.jruby.RubyInteger.toInteger;
 import static org.jruby.api.Access.integerClass;
 import static org.jruby.api.Convert.asBoolean;
 import static org.jruby.api.Convert.asFixnum;
@@ -1206,7 +1205,7 @@ public class RubyNumeric extends RubyObject {
             double n = floatStepSize(from.convertToFloat().value, to.convertToFloat().value, step.convertToFloat().value, excl);
 
             if (Double.isInfinite(n)) return asFloat(context, n);
-            if (posFixable(n)) return toInteger(context, asFloat(context, n));
+            if (posFixable(n)) return asFixnum(context, (long) n);
 
             return RubyBignum.newBignorm(context.runtime, n);
         }
@@ -1569,7 +1568,7 @@ public class RubyNumeric extends RubyObject {
 
     // MRI: macro POSFIXABLE, RB_POSFIXABLE
     public static boolean posFixable(double l) {
-        return l < RubyFixnum.MAX + 1;
+        return l < RubyFixnum.MAX + 1.0;
     }
 
     // MRI: macro NEGFIXABLE, RB_NEGFIXABLE
