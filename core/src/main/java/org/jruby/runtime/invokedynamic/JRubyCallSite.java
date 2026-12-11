@@ -35,6 +35,7 @@ import java.lang.invoke.MutableCallSite;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.jruby.RubyClass;
+import org.jruby.RubyModule;
 import org.jruby.runtime.Block;
 
 import org.jruby.runtime.CallType;
@@ -55,7 +56,7 @@ public class JRubyCallSite extends MutableCallSite {
     private final Signature fullSignature;
     private final int arity;
 
-    CacheEntry entry = CacheEntry.NULL_CACHE;
+    RubyModule.SwitchPointCacheEntry entry = RubyModule.SwitchPointCacheEntry.NULL_CACHE;
 
     JRubyCallSite(Lookup lookup, MethodType type, CallType callType, String file, int line, String name) {
         super(type);

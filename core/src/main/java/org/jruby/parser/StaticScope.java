@@ -64,6 +64,7 @@ import org.jruby.runtime.Helpers;
 import org.jruby.runtime.Signature;
 import org.jruby.runtime.ThreadContext;
 import org.jruby.runtime.builtin.IRubyObject;
+import org.jruby.runtime.opto.SwitchPointInvalidator;
 import org.jruby.runtime.scope.DynamicScopeGenerator;
 import org.jruby.runtime.scope.ManyVarsDynamicScope;
 import static org.jruby.util.BitPacker.pack;
@@ -134,6 +135,11 @@ public class StaticScope implements Serializable, Cloneable {
     private volatile Collection<String> ivarNames;
 
     private BitSet keywordIndices = null;
+
+    /**
+     * SwitchPoint to be included in any refined calls cached from this scope.
+     */
+    public final SwitchPointInvalidator switchPointInvalidator = new SwitchPointInvalidator();
 
     // This is set for Prism since it knows all names for a scope right after parse but does not know which
     // ones are keywords until we are actually processing those keywords in builder.

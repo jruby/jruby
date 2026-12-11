@@ -49,6 +49,9 @@ import org.jruby.runtime.ThreadContext;
 import org.jruby.runtime.builtin.IRubyObject;
 import org.jruby.util.ClassProvider;
 
+import java.lang.invoke.SwitchPoint;
+import java.util.ArrayList;
+
 import static org.jruby.api.Check.checkID;
 import static org.jruby.api.Convert.asBoolean;
 import static org.jruby.api.Create.newString;
@@ -351,6 +354,12 @@ public class JavaPackage extends RubyModule {
                 return new MethodValue(id, superClass); // JavaPackage.superclass
             }
             return (id = handlesMethod(id)) != null ? superClass.searchMethodInner(id) : NullMethod.INSTANCE;
+        }
+
+        // The local method resolution logic. Overridden in IncludedModuleWrapper for recursion.
+        protected DynamicMethod searchMethodCommon2(String id, ArrayList<SwitchPoint> switchPoints) {
+            switchPoints.add(switchPointInvalidator.getSwitchPoint());
+            return searchMethodCommon(id);
         }
 
         private static class MethodValue extends DynamicMethod {

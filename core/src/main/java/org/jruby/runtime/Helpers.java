@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.lang.invoke.SwitchPoint;
 import java.lang.reflect.Array;
 
 import java.net.ConnectException;
@@ -613,6 +614,15 @@ public class Helpers {
     public static CacheEntry createMethodMissingEntry(ThreadContext context, RubyClass selfClass, CallType callType, Visibility visibility, int token, String methodName) {
         DynamicMethod method = selectMethodMissing(context, selfClass, visibility, methodName, callType);
         return new CacheEntry(
+                method,
+                selfClass,
+                token);
+    }
+
+    public static RubyModule.SwitchPointCacheEntry createMethodMissingEntry2(ThreadContext context, RubyClass selfClass, CallType callType, Visibility visibility, int token, String methodName, SwitchPoint[] switchPoints) {
+        DynamicMethod method = selectMethodMissing(context, selfClass, visibility, methodName, callType);
+        return new RubyModule.SwitchPointCacheEntry(
+                switchPoints,
                 method,
                 selfClass,
                 token);
