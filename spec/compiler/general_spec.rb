@@ -1815,6 +1815,7 @@ modes.each do |mode|
     it "calls struct field methods" do
       run('StructTest1 = Struct.new(:foo); st1 = StructTest1.new; st1.foo = 1; st1.foo') {|x| expect(x).to eq(1)}
       run('StructTest2 = Struct.new(:foo); class StructTest2; def do_foo; self.foo = 1; foo; end; end; StructTest2.new.do_foo') {|x| expect(x).to eq(1)}
+      run('StructTest3 = Struct.new(:foo); st3 = StructTest3.new.freeze; begin; st3.foo = 1; rescue FrozenError; :frozen; end') {|x| expect(x).to eq(:frozen)}
     end
 
     it "calls aref with string key" do
