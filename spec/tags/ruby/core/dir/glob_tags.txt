@@ -5,13 +5,3 @@ windows:Dir.glob recursively matches any subdirectories except './' or '../' wit
 windows:Dir.glob recursively matches any subdirectories except './' or '../' with '**/' and option File::FNM_DOTMATCH
 windows:Dir.glob matches a list of paths by concatenating their individual results
 fails:Dir.glob prefers the keyword argument over the positional flag argument
-fails(Ruby 4.1: Dir.glob ***/ not implemented, Feature #17548):Dir.glob follows multiple directory symlinks along a path with '***/'
-fails(Ruby 4.1: Dir.glob ***/ not implemented, Feature #17548):Dir.glob searches separate symlinks to the same directory independently
-fails(Ruby 4.1: Dir.glob ***/ not implemented, Feature #17548):Dir.glob does not recurse through a symlink to an ancestor directory
-fails(Ruby 4.1: Dir.glob ***/ not implemented, Feature #17548):Dir.glob matches a cyclic directory symlink itself without descending into it
-fails(Ruby 4.1: Dir.glob ***/ not implemented, Feature #17548):Dir.glob treats consecutive recursive components containing '***' as '***'
-fails(Ruby 4.1: Dir.glob ***/ not implemented, Feature #17548):Dir.glob with base: follows directory symlinks relative to an absolute path and stops at cycles
-fails(Ruby 4.1: Dir.glob ***/ not implemented, Feature #17548):Dir.glob with base: follows directory symlinks relative to a relative path and stops at cycles
-fails(Ruby 4.1: Dir.glob ***/ not implemented, Feature #17548):Dir.glob with base: follows directory symlinks relative to a Dir opened with an absolute path
-fails(Ruby 4.1: Dir.glob ***/ not implemented, Feature #17548):Dir.glob with base: follows directory symlinks relative to a Dir opened with a relative path
-fails(Ruby 4.1: Dir.glob ***/ not implemented, Feature #17548):Dir.glob with base: uses the current directory when base is '.', '', or nil
