@@ -64,21 +64,37 @@ describe "Mutex#lock" do
 
     # loop ten times to try to handle the interrupt during synchronize
     t2 = Thread.new do
-      10.times do
-        Fiber.new do
+      begin
+        10.times do
           begin
-            loop { lock.synchronize {} }
-          rescue RuntimeError
-          end
-        end.resume
+            Fiber.new do
+              begin
+                loop { lock.synchronize {} }
+              rescue RuntimeError
+              end
+            end.resume
 
-        Fiber.new do
-          ->() do
-            lock.synchronize {}
-          end.should_not raise_error(ThreadError)
-        end.resume
+            Fiber.new do
+              ->() do
+                lock.synchronize {}
+              end.should_not raise_error(ThreadError)
+            end.resume
+          rescue RuntimeError
+            retry
+          end
+        end
       rescue RuntimeError
-        retry
+        # The interruptor can raise once more after the last iteration's
+        # rescue scope has ended.
+      ensure
+        # Stop the interruptor before this thread leaves its rescue scope so a
+        # late raise cannot escape the test while the thread is exiting.
+        begin
+          t1.kill
+          t1.join
+        rescue RuntimeError
+          retry
+        end
       end
     end
     t2.join
