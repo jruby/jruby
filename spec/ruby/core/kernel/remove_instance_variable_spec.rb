@@ -34,6 +34,22 @@ describe "Kernel#remove_instance_variable" do
     end.should.raise(NameError)
   end
 
+  it "raises a NameError with the converted name if the instance variable given using #to_str is not defined" do
+    obj = mock("instance variable name")
+    obj.should_receive(:to_str).and_return("@unknown")
+    -> { @instance.send :remove_instance_variable, obj }.should.raise(NameError, /@unknown/) { |e|
+      e.name.to_s.should == "@unknown"
+    }
+  end
+
+  it "raises a NameError with the converted name if the argument given using #to_str is not allowed" do
+    obj = mock("instance variable name")
+    obj.should_receive(:to_str).and_return("@0")
+    -> { @instance.send :remove_instance_variable, obj }.should.raise(NameError, /@0/) { |e|
+      e.name.to_s.should == "@0"
+    }
+  end
+
   it "raises a TypeError if passed an Object not defining #to_str" do
     -> do
       obj = mock("kernel remove_instance_variable")

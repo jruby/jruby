@@ -1375,8 +1375,12 @@ public class RubyKernel {
     private static RubyException prepareNewException(ThreadContext context, IRubyObject stringOrFactory) {
         RubyException exception;
 
-        if (stringOrFactory instanceof RubyString) {
-            exception = ((RubyException) runtimeErrorClass(context).newInstance(context, stringOrFactory));
+        // MRI: make_exception, a single argument that converts with to_str is the message of a RuntimeError.
+        // An Exception is not checked, as MRI gives Exception its own basic method_missing (Init_eval_method).
+        IRubyObject message = stringOrFactory instanceof RubyException ? context.nil :
+                TypeConverter.checkStringType(context, sites(context).to_str_checked, stringOrFactory);
+        if (message != context.nil) {
+            exception = ((RubyException) runtimeErrorClass(context).newInstance(context, message));
         } else {
             exception = prepareNewException(context, stringOrFactory, null);
         }

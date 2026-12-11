@@ -45,6 +45,14 @@ describe "Module#class_variable_set" do
     }.should.raise(NameError)
   end
 
+  it "raises a NameError with the converted name when the name given using to_str is not allowed" do
+    c = Class.new
+    (o = mock('class variable name')).should_receive(:to_str).and_return("invalid_name")
+    -> { c.send(:class_variable_set, o, "test") }.should.raise(NameError, /invalid_name/) { |e|
+      e.name.to_s.should == "invalid_name"
+    }
+  end
+
   it "converts a non string/symbol name to string using to_str" do
     (o = mock('@@class_var')).should_receive(:to_str).and_return("@@class_var")
     c = Class.new
