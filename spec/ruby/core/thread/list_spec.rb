@@ -36,6 +36,17 @@ describe "Thread.list" do
     end
   end
 
+  it "does not include threads for suspended fibers" do
+    threads = Thread.list
+    fiber = Fiber.new { Fiber.yield }
+    fiber.resume
+    begin
+      (Thread.list - threads).should == []
+    ensure
+      fiber.resume
+    end
+  end
+
   it "returns instances of Thread and not null or nil values" do
     spawner = Thread.new do
       Array.new(100) do

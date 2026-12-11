@@ -510,8 +510,8 @@ public class RubyThread extends RubyObject implements ExecutionContext {
 
             disposing = true;
 
-            // remove from parent thread group
-            threadGroup.remove(this);
+            // remove from parent thread group (a fiber's thread has none)
+            if (threadGroup != null) threadGroup.remove(this);
 
             // unlock all locked locks
             unlockAll();
@@ -721,16 +721,32 @@ public class RubyThread extends RubyObject implements ExecutionContext {
 
     private static RubyThread adoptThread(final Ruby runtime, final ThreadService service,
                                           final RubyClass recv, final Thread thread) {
-        final RubyThread rubyThread = new RubyThread(runtime, recv, true);
+        final RubyThread rubyThread = newAdoptedThread(runtime, service, recv, thread);
 
-        rubyThread.threadImpl = new AdoptedNativeThread(rubyThread, thread);
-        ThreadContext context = service.registerNewThread(rubyThread);
         service.associateThread(thread, rubyThread);
-
-        context.preAdoptThread();
 
         // set to default thread group
         runtime.getDefaultThreadGroup().addDirectly(rubyThread);
+
+        return rubyThread;
+    }
+
+    /**
+     * Adopt the current thread to run a fiber on. As in CRuby, a fiber is not a thread, so unlike other
+     * adopted threads it is not in Thread.list or a thread group. The thread map would also keep a
+     * suspended fiber's thread reachable.
+     */
+    public static RubyThread adoptFiberThread(Ruby runtime) {
+        ThreadService service = runtime.getThreadService();
+        return newAdoptedThread(runtime, service, runtime.getThread(), Thread.currentThread());
+    }
+
+    private static RubyThread newAdoptedThread(Ruby runtime, ThreadService service,
+                                               RubyClass recv, Thread thread) {
+        RubyThread rubyThread = new RubyThread(runtime, recv, true);
+
+        rubyThread.threadImpl = new AdoptedNativeThread(rubyThread, thread);
+        service.registerNewThread(rubyThread).preAdoptThread();
 
         return rubyThread;
     }
