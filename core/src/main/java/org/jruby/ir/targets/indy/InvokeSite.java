@@ -781,30 +781,30 @@ public abstract class InvokeSite extends MutableCallSite {
         RubyClass selfClass = pollAndGetClass(context, self);
         SwitchPoint switchPoint = (SwitchPoint) selfClass.getInvalidator().getData();
         String methodName = this.methodName;
-        CacheEntry entry = selfClass.searchWithCache(methodName);
+        RubyModule.SwitchPointCacheEntry entry = selfClass.search(methodName);
+        CacheEntry basicEntry = entry;
         MethodHandle mh;
         boolean passSymbol = false;
 
         if (methodMissing(entry, caller)) {
-            entry = methodMissingEntry(context, selfClass, methodName, entry);
+            basicEntry = methodMissingEntry(context, selfClass, methodName, entry);
             // only pass symbol below if we be calling a user-defined method_missing (default ones do it for us)
             passSymbol = !(entry.method instanceof RubyKernel.MethodMissingMethod ||
                     entry.method instanceof Helpers.MethodMissingWrapper);
-            mh = buildGenericHandle(entry);
+            mh = buildGenericHandle(basicEntry);
         } else {
             mh = getHandle(context, self, entry);
         }
 
-        finishBinding(entry, mh, self, selfClass, switchPoint);
+        finishBinding(entry, mh, self, selfClass);
 
-        return performIndirectCall(context, self, args, block, methodName, passSymbol, entry);
+        return performIndirectCall(context, self, args, block, methodName, passSymbol, basicEntry);
     }
 
     public IRubyObject invoke(ThreadContext context, IRubyObject self, IRubyObject[] args, Block block) throws Throwable {
         RubyClass selfClass = pollAndGetClass(context, self);
-        SwitchPoint switchPoint = (SwitchPoint) selfClass.getInvalidator().getData();
         String methodName = this.methodName;
-        CacheEntry entry = selfClass.searchWithCache(methodName);
+        RubyModule.SwitchPointCacheEntry entry = selfClass.search(methodName);
         MethodHandle mh;
         boolean passSymbol = false;
 
@@ -818,12 +818,12 @@ public abstract class InvokeSite extends MutableCallSite {
             mh = getHandle(context, self, entry);
         }
 
-        finishBinding(entry, mh, self, selfClass, switchPoint);
+        finishBinding(entry, mh, self, selfClass);
 
         return performIndirectCall(context, self, args, block, methodName, passSymbol, entry);
     }
 
-    private CacheEntry methodMissingEntry(ThreadContext context, RubyClass selfClass, String methodName, CacheEntry entry) {
+    private RubyModule.SwitchPointCacheEntry methodMissingEntry(ThreadContext context, RubyClass selfClass, String methodName, RubyModule.SwitchPointCacheEntry entry) {
         // Test thresholds so we don't do this forever (#4596)
         if (testThresholds(selfClass) == CacheAction.FAIL) {
             logFail();
@@ -832,10 +832,10 @@ public abstract class InvokeSite extends MutableCallSite {
             logMethodMissing();
         }
         Visibility visibility = entry.method.getVisibility();
-        return Helpers.createMethodMissingEntry(context, selfClass, visibilityCallType, visibility, entry.token, methodName);
+        return Helpers.createMethodMissingEntry2(context, selfClass, visibilityCallType, visibility, entry.token, methodName, entry.switchPoints);
     }
 
-    private void finishBinding(CacheEntry entry, MethodHandle mh, IRubyObject self, RubyClass selfClass, SwitchPoint switchPoint) {
+    private void finishBinding(RubyModule.SwitchPointCacheEntry entry, MethodHandle mh, IRubyObject self, RubyClass selfClass) {
         if (literalClosure) {
             mh = Binder.from(mh.type())
                     .tryFinally(getBlockEscape(signature))
@@ -872,7 +872,7 @@ public abstract class InvokeSite extends MutableCallSite {
         }
         mh = foldArguments(mh, callInfoWrapper.handle());
 
-        updateInvocationTarget(mh, self, selfClass, entry.method, switchPoint);
+        updateInvocationTarget(mh, self, selfClass, entry.method, entry.switchPoints);
     }
 
     private IRubyObject performIndirectCall(ThreadContext context, IRubyObject self, IRubyObject[] args, Block block, String methodName, boolean passSymbol, CacheEntry entry) {
@@ -1414,7 +1414,7 @@ public abstract class InvokeSite extends MutableCallSite {
      * bind and argument-juggling logic. Return a handle suitable for invoking
      * with the site's original method type.
      */
-    protected void updateInvocationTarget(MethodHandle target, IRubyObject self, RubyModule testClass, DynamicMethod method, SwitchPoint switchPoint) {
+    protected void updateInvocationTarget(MethodHandle target, IRubyObject self, RubyModule testClass, DynamicMethod method, SwitchPoint... switchPoints) {
         MethodHandle result;
 
         CacheAction cacheAction = testThresholds(testClass);
@@ -1428,13 +1428,13 @@ public abstract class InvokeSite extends MutableCallSite {
             case PIC:
                 // stack it up into a PIC
                 logPic(method);
-                result = wrapWithGuards(target, self, testClass, switchPoint, getTarget());
+                result = wrapWithGuards(target, self, testClass, getTarget(), switchPoints);
                 break;
             case REBIND:
             case BIND:
                 // wipe out site with this new type and method
                 logBind(cacheAction);
-                result = wrapWithGuards(target, self, testClass, switchPoint, this.fallback);
+                result = wrapWithGuards(target, self, testClass, this.fallback, switchPoints);
                 break;
             default:
                 throw new RuntimeException("invalid cache action: " + cacheAction);
@@ -1443,14 +1443,16 @@ public abstract class InvokeSite extends MutableCallSite {
         setTarget(result);
     }
 
-    private MethodHandle wrapWithGuards(MethodHandle target, IRubyObject self, RubyModule testClass, SwitchPoint switchPoint, MethodHandle fallback) {
+    private MethodHandle wrapWithGuards(MethodHandle target, IRubyObject self, RubyModule testClass, MethodHandle fallback, SwitchPoint... switchPoints) {
         MethodHandle result;
         SmartHandle test = testTarget(self, testClass);
 
         result = MethodHandles.guardWithTest(test.handle(), target, fallback);
 
-        // wrap in switchpoint for mutation invalidation
-        result = switchPoint.guardWithTest(result, fallback);
+        // wrap in switchpoints for mutation invalidation
+        for (SwitchPoint switchPoint : switchPoints) {
+            result = switchPoint.guardWithTest(result, fallback);
+        }
 
         tracker.addType(testClass.id);
         return result;
