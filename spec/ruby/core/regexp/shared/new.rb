@@ -59,6 +59,26 @@ describe :regexp_new_string, shared: true do
     -> { Regexp.send(@method, "^[$", 0) }.should raise_error(RegexpError, Regexp.new(Regexp.escape("premature end of char-class: /^[$/")))
   end
 
+  it "raises a RegexpError whose message keeps the non-ASCII characters of the source" do
+    source = "é(".dup.force_encoding(Encoding::UTF_8)
+    -> { Regexp.send(@method, source) }.should raise_error(RegexpError) { |e|
+      e.message.encoding.should == Encoding::UTF_8
+      e.message.b.should == "end pattern with unmatched parenthesis: /é(/".b
+    }
+  end
+
+  it "raises a RegexpError for a String in a dummy encoding" do
+    -> { Regexp.send(@method, "a/é".dup.force_encoding("UTF-16")) }.should raise_error(RegexpError) { |e|
+      e.message.b.should == "can't make regexp with dummy encoding: /a\\/\\xC3\\xA9/".b
+    }
+  end
+
+  it "raises a RegexpError for a String with an incomplete character" do
+    -> { Regexp.send(@method, "a".dup.force_encoding("UTF-16LE")) }.should raise_error(RegexpError) { |e|
+      e.message.b.should == "invalid multibyte character: /\\x61/".b
+    }
+  end
+
   it "does not set Regexp options if only given one argument" do
     r = Regexp.send(@method, 'Hi')
     (r.options & Regexp::IGNORECASE).should == 0
