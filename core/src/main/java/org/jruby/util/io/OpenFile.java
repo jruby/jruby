@@ -14,7 +14,9 @@ import java.nio.channels.SelectableChannel;
 import java.nio.channels.SelectionKey;
 import java.nio.channels.SocketChannel;
 import java.nio.channels.WritableByteChannel;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
@@ -174,8 +176,9 @@ public class OpenFile implements Finalizable {
     private final Ruby runtime;
 
     protected volatile Set<RubyThread> blockingThreads;
-    // fibers parked in a fiber scheduler's io_wait on this IO. MRI: rb_io's blocking_operations
-    private volatile Set<SchedulerWaiter> schedulerWaiters;
+    // fibers parked in a fiber scheduler's io_wait on this IO, with the error of a close that interrupted them.
+    // MRI: rb_io's blocking_operations
+    private volatile Map<SchedulerWaiter, RubyException> schedulerWaiters;
 
     private final Ptr spPtr = new Ptr();
     private final Ptr dpPtr = new Ptr();
@@ -3067,29 +3070,32 @@ public class OpenFile implements Finalizable {
      * Record a fiber waiting on this IO through the fiber scheduler, so closing the IO can interrupt it.
      */
     public SchedulerWaiter addSchedulerWaiter(IRubyObject scheduler, RubyThread thread, IRubyObject fiber) {
-        Set<SchedulerWaiter> schedulerWaiters = this.schedulerWaiters;
+        Map<SchedulerWaiter, RubyException> schedulerWaiters = this.schedulerWaiters;
 
         if (schedulerWaiters == null) {
             synchronized (this) {
                 schedulerWaiters = this.schedulerWaiters;
                 if (schedulerWaiters == null) {
-                    this.schedulerWaiters = schedulerWaiters = new HashSet<>(1);
+                    this.schedulerWaiters = schedulerWaiters = new HashMap<>(1);
                 }
             }
         }
 
         SchedulerWaiter waiter = new SchedulerWaiter(scheduler, thread, fiber);
         synchronized (schedulerWaiters) {
-            schedulerWaiters.add(waiter);
+            schedulerWaiters.put(waiter, null);
         }
         return waiter;
     }
 
-    public void removeSchedulerWaiter(SchedulerWaiter waiter) {
-        Set<SchedulerWaiter> schedulerWaiters = this.schedulerWaiters;
+    /**
+     * Returns the error of a close that interrupted the wait, or null.
+     */
+    public RubyException removeSchedulerWaiter(SchedulerWaiter waiter) {
+        Map<SchedulerWaiter, RubyException> schedulerWaiters = this.schedulerWaiters;
 
         synchronized (schedulerWaiters) {
-            schedulerWaiters.remove(waiter);
+            return schedulerWaiters.remove(waiter);
         }
     }
 
@@ -3099,24 +3105,26 @@ public class OpenFile implements Finalizable {
      */
     // MRI: rb_thread_io_close_interrupt, which hands fibers waiting through a scheduler to fiber_interrupt
     public void interruptSchedulerWaiters(ThreadContext context) {
-        Set<SchedulerWaiter> schedulerWaiters = this.schedulerWaiters;
+        Map<SchedulerWaiter, RubyException> schedulerWaiters = this.schedulerWaiters;
 
         if (schedulerWaiters == null) return;
 
         SchedulerWaiter[] waiters;
         synchronized (schedulerWaiters) {
-            waiters = schedulerWaiters.toArray(SchedulerWaiter[]::new);
+            waiters = schedulerWaiters.keySet().toArray(SchedulerWaiter[]::new);
         }
 
         for (SchedulerWaiter waiter : waiters) {
             if (waiter.fiber() == context.getFiber()) continue;
 
+            RubyException error = streamClosedInParallelError(runtime);
+
             // an earlier fiber_interrupt may have switched fibers, letting this one finish its wait
             synchronized (schedulerWaiters) {
-                if (!schedulerWaiters.contains(waiter)) continue;
+                if (!schedulerWaiters.containsKey(waiter)) continue;
+                schedulerWaiters.put(waiter, error);
             }
 
-            RubyException error = streamClosedInParallelError(runtime);
             FiberScheduler.fiberInterrupt(context, waiter.scheduler(), waiter.fiber(), error);
         }
     }
