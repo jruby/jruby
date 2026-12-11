@@ -4780,6 +4780,16 @@ public final class Ruby implements Constantizable {
         return (int) MODULE_GENERATION.getAndAdd(this, 1);
     }
 
+    public int getRefinementGeneration() {
+        return refinementGeneration;
+    }
+
+    /** Invalidates all refined call sites. */
+    @CRuby(value = "rb_clear_all_refinement_method_cache", file = "vm_method.c")
+    public void invalidateRefinementCaches() {
+        REFINEMENT_GENERATION.getAndAdd(this, 1);
+    }
+
     /**
      * Get the global object used to synchronize class-hierarchy modifications like
      * cache invalidation, subclass sets, and included hierarchy sets.
@@ -5590,6 +5600,11 @@ public final class Ruby implements Constantizable {
     // VarHandle for moduleGeneration
     private static final VarHandle MODULE_GENERATION;
 
+    private volatile int refinementGeneration = 0;
+
+    // VarHandle for refinementGeneration
+    private static final VarHandle REFINEMENT_GENERATION;
+
     // A list of Java class+method names to include in backtraces
     private final Map<String, Map<String, String>> boundMethods = new ConcurrentHashMap<>();
 
@@ -5632,6 +5647,7 @@ public final class Ruby implements Constantizable {
     static {
         try {
             MODULE_GENERATION = lookup().findVarHandle(Ruby.class, "moduleGeneration", int.class);
+            REFINEMENT_GENERATION = lookup().findVarHandle(Ruby.class, "refinementGeneration", int.class);
             EXCEPTION_COUNT = lookup().findVarHandle(Ruby.class, "exceptionCount", int.class);
             BACKTRACE_COUNT = lookup().findVarHandle(Ruby.class, "backtraceCount", int.class);
             CALLER_COUNT = lookup().findVarHandle(Ruby.class, "callerCount", int.class);
