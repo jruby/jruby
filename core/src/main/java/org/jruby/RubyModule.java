@@ -41,6 +41,7 @@ package org.jruby;
 import com.headius.invokebinder.Binder;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
+import java.lang.invoke.SwitchPoint;
 import java.lang.invoke.VarHandle;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -176,6 +177,7 @@ import static org.jruby.api.Warn.warn;
 import static org.jruby.api.Warn.warnDeprecated;
 import static org.jruby.api.Warn.warning;
 import static org.jruby.api.Warn.warningDeprecated;
+import static org.jruby.runtime.Helpers.arrayOf;
 import static org.jruby.runtime.Visibility.MODULE_FUNCTION;
 import static org.jruby.runtime.Visibility.PRIVATE;
 import static org.jruby.runtime.Visibility.PROTECTED;
@@ -2063,6 +2065,26 @@ public class RubyModule extends RubyObject {
         return searchWithCache(name).method;
     }
 
+    public record SwitchPointCache(SwitchPoint[] switchPoints, CacheEntry cacheEntry) {
+        public static final SwitchPointCache NULL_CACHE = new SwitchPointCache(new SwitchPoint[0], CacheEntry.NULL_CACHE);
+
+        public boolean typeOk(RubyClass incomingType) {
+            return cacheEntry.typeOk(incomingType);
+        }
+
+        public DynamicMethod method() {
+            return cacheEntry.method;
+        }
+
+        public RubyModule sourceModule() {
+            return cacheEntry.sourceModule;
+        }
+
+        public int token() {
+            return cacheEntry.token;
+        }
+    }
+
     /**
      * Search for the named method in this class and in superclasses, and if found return the CacheEntry representing
      * the method and this class's serial number.
@@ -2077,6 +2099,19 @@ public class RubyModule extends RubyObject {
     }
 
     /**
+     * Search for the named method in this class and in superclasses, and if found return the CacheEntry representing
+     * the method and this class's serial number.
+     *
+     * MRI: method_entry_get
+     *
+     * @param name the method name
+     * @return the CacheEntry corresponding to the method and this class's serial number
+     */
+    public SwitchPointCache search(String name) {
+        return searchWithCacheAndRefinements2(name, null);
+    }
+
+    /**
      * Search for the named method in this class and in superclasses applying refinements from the given scope. If
      * found return the method; otherwise, return UndefinedMethod.
      *
@@ -2087,6 +2122,7 @@ public class RubyModule extends RubyObject {
     public CacheEntry searchWithRefinements(String name, StaticScope refinedScope) {
         return searchWithCacheAndRefinements(name, refinedScope);
     }
+
 
     @Deprecated(since = "10.0.1.0")
     public final CacheEntry searchWithCache(String id, boolean cacheUndef) {
@@ -2102,26 +2138,67 @@ public class RubyModule extends RubyObject {
         }
 
         if (entry.method.isRefined()) {
-            // FIXME: We walk up scopes to look for refinements, while MRI seems to copy from parent to child on push
-            // CON: Walk improved to only walk up to nearest refined scope, since methods/classes/modules will copy parent's
-            for (; refinedScope != null; refinedScope = refinedScope.getEnclosingScope()) {
-                // any refined target with scope available
-                RubyModule overlay = refinedScope.getOverlayModuleForRead();
-
-                if (overlay == null) continue;
-
-                CacheEntry maybeEntry = resolveRefinedMethod(overlay, entry, id);
-
-                if (maybeEntry.method.isUndefined()) continue;
-
-                return maybeEntry;
-            }
-
-            // MRI: refined_method_original_method_entry
-            return resolveRefinedMethod(null, entry, id);
+            return searchRefinedMethod(id, refinedScope, entry);
         }
 
         return entry;
+    }
+
+    @CRuby(value = "method_entry_resolve_refinement", file = "vm_method.c")
+    private SwitchPointCache searchWithCacheAndRefinements2(String id, StaticScope refinedScope) {
+        SwitchPointCache entry = cacheHit2(id);
+        if (entry == null) {
+            entry = searchWithCacheMiss2(getRuntime(), id);
+        }
+
+        if (entry.cacheEntry.method.isRefined()) {
+            return searchRefinedMethod2(id, refinedScope, entry);
+        }
+
+        return entry;
+
+    }
+
+    private CacheEntry searchRefinedMethod(String id, StaticScope refinedScope, CacheEntry entry) {
+        // FIXME: We walk up scopes to look for refinements, while MRI seems to copy from parent to child on push
+        // CON: Walk improved to only walk up to nearest refined scope, since methods/classes/modules will copy parent's
+        for (; refinedScope != null; refinedScope = refinedScope.getEnclosingScope()) {
+            // any refined target with scope available
+            RubyModule overlay = refinedScope.getOverlayModuleForRead();
+
+            if (overlay == null) continue;
+
+            CacheEntry maybeEntry = resolveRefinedMethod(overlay, entry, id);
+
+            if (maybeEntry.method.isUndefined()) continue;
+
+            return maybeEntry;
+        }
+
+        // MRI: refined_method_original_method_entry
+        return resolveRefinedMethod(null, entry, id);
+    }
+
+    private SwitchPointCache searchRefinedMethod2(String id, StaticScope refinedScope, SwitchPointCache entry) {
+         var refinementSwitchPoints = new  ArrayList<SwitchPoint>();
+        // FIXME: We walk up scopes to look for refinements, while MRI seems to copy from parent to child on push
+        // CON: Walk improved to only walk up to nearest refined scope, since methods/classes/modules will copy parent's
+        for (; refinedScope != null; refinedScope = refinedScope.getEnclosingScope()) {
+            refinementSwitchPoints.add(refinedScope.switchPointInvalidator.getSwitchPoint());
+            // any refined target with scope available
+            RubyModule overlay = refinedScope.getOverlayModuleForRead();
+
+            if (overlay == null) continue;
+
+            SwitchPointCache maybeEntry = resolveRefinedMethod2(overlay, entry, id, refinementSwitchPoints);
+
+            if (maybeEntry.method().isUndefined()) continue;
+
+            return maybeEntry;
+        }
+
+        // MRI: refined_method_original_method_entry
+        return resolveRefinedMethod2(null, entry, id, refinementSwitchPoints);
     }
 
     // MRI: refined_method_original_method_entry
@@ -2144,6 +2221,32 @@ public class RubyModule extends RubyObject {
         } else {
             // marker with no scope available, find super method
             return resolveRefinedMethod(overlay, superClass.searchWithCache(id), id);
+        }
+    }
+
+    // MRI: refined_method_original_method_entry
+    private SwitchPointCache refinedMethodOriginalMethodEntry2(RubyModule overlay, String id, SwitchPointCache entry, List<SwitchPoint> refinementSwitchPoints) {
+        RubyModule superClass;
+
+        DynamicMethod method = entry.method();
+
+        // unwrap delegated methods so we can see them properly
+        if (method instanceof DelegatingDynamicMethod) {
+            method = ((DelegatingDynamicMethod) method).getDelegate();
+        }
+
+        if (method instanceof RefinedWrapper){
+            // original without refined flag
+            SwitchPoint[] newSwitchPoints = new SwitchPoint[refinementSwitchPoints.size() + entry.switchPoints().length];
+            refinementSwitchPoints.toArray(newSwitchPoints);
+            System.arraycopy(entry.switchPoints(), 0, newSwitchPoints, refinementSwitchPoints.size(), entry.switchPoints().length);
+            return new SwitchPointCache(newSwitchPoints, cacheEntryFactory.newCacheEntry(id, ((RefinedWrapper) method).getWrapped(), entry.sourceModule(), entry.token()));
+        } else if ((superClass = entry.cacheEntry.sourceModule.getSuperClass()) == null) {
+            // marker with no scope and no super, no method
+            return SwitchPointCache.NULL_CACHE;
+        } else {
+            // marker with no scope available, find super method
+            return resolveRefinedMethod2(overlay, superClass.search(id), id, refinementSwitchPoints);
         }
     }
 
@@ -2172,6 +2275,25 @@ public class RubyModule extends RubyObject {
         return methodEntry;
     }
 
+    /**
+     * Search through this module and supermodules for method definitions after {@link RubyModule#cacheHit(String)}
+     * failed to return a result. Cache superclass definitions in this class.
+     *
+     * MRI: method_entry_get_without_cache
+     *
+     * @param id The name of the method to search for
+     * @return The method, or UndefinedMethod if not found
+     */
+    private SwitchPointCache searchWithCacheMiss2(Ruby runtime, final String id) {
+        SwitchPointCache methodEntry = searchMethodEntryInner2(id);
+
+        if (!runtime.isBooting()) {
+            addToCache2(id, methodEntry);
+        }
+
+        return methodEntry;
+    }
+
     public final int getGeneration() {
         return generation;
     }
@@ -2194,11 +2316,37 @@ public class RubyModule extends RubyObject {
         return myCachedMethods;
     }
 
+    protected final Map<String, SwitchPointCache> getSwitchPointCachedMethods() {
+        Map<String, SwitchPointCache> switchPointCachedMethods = this.switchPointCachedMethods;
+        return switchPointCachedMethods == null ? Collections.EMPTY_MAP : switchPointCachedMethods;
+    }
+
+    private final Map<String, SwitchPointCache> getSwitchPointCachedMethodsForWrite() {
+        Map<String, SwitchPointCache> myCachedMethods = this.switchPointCachedMethods;
+        if (myCachedMethods == null) {
+            // concurrent creation of this map does not impact behavior
+            myCachedMethods = this.switchPointCachedMethods = new ConcurrentHashMap<>(0, 0.75f, 1);
+        }
+        return myCachedMethods;
+    }
+
     private CacheEntry cacheHit(String name) {
         CacheEntry cacheEntry = getMethodLocation().getCachedMethods().get(name);
 
         if (cacheEntry != null) {
             if (cacheEntry.token == getGeneration()) {
+                return cacheEntry;
+            }
+        }
+
+        return null;
+    }
+
+    private SwitchPointCache cacheHit2(String name) {
+        SwitchPointCache cacheEntry = getMethodLocation().getSwitchPointCachedMethods().get(name);
+
+        if (cacheEntry != null) {
+            if (cacheEntry.cacheEntry.token == getGeneration()) {
                 return cacheEntry;
             }
         }
@@ -2336,6 +2484,12 @@ public class RubyModule extends RubyObject {
         return entry;
     }
 
+    protected SwitchPointCache addToCache2(String id, SwitchPointCache entry) {
+        getMethodLocation().getSwitchPointCachedMethodsForWrite().put(id, entry);
+
+        return entry;
+    }
+
     @CRuby(value = "search_method", file = "vm_method.c")
     public DynamicMethod searchMethodInner(String id) {
         // This flattens some of the recursion that would be otherwise be necessary.
@@ -2364,6 +2518,25 @@ public class RubyModule extends RubyObject {
         return null;
     }
 
+    public SwitchPointCache searchMethodEntryInner2(String id) {
+        int token = generation;
+        ArrayList<SwitchPoint> switchPoints = new ArrayList<>();
+        // This flattens some of the recursion that would be otherwise be necessary.
+        // Used to recurse up the class hierarchy which got messy with prepend.
+        for (RubyModule module = this; module != null; module = module.getSuperClass()) {
+            // Only recurs if module is an IncludedModuleWrapper.
+            // This way only the recursion needs to be handled differently on
+            // IncludedModuleWrapper.
+            DynamicMethod method = module.searchMethodCommon2(id, switchPoints);
+            if (method != null) {
+                if (method.isNull()) break; // return null entry below to trigger method_missing
+                return new SwitchPointCache(switchPoints.toArray(SwitchPoint[]::new), cacheEntryFactory.newCacheEntry(id, method, module, token));
+            }
+        }
+        // No method found, return undefined with gathered SwitchPoints
+        return new SwitchPointCache(switchPoints.toArray(SwitchPoint[]::new), CacheEntry.NULL_CACHE);
+    }
+
     @CRuby(value = "resolve_refined_method", file = "vm_method.c")
     public CacheEntry resolveRefinedMethod(RubyModule overlay, CacheEntry entry, String id) {
         if (entry != null && entry.method.isRefined()) {
@@ -2385,6 +2558,27 @@ public class RubyModule extends RubyObject {
         return entry;
     }
 
+    @CRuby(value = "resolve_refined_method", file = "vm_method.c")
+    public SwitchPointCache resolveRefinedMethod2(RubyModule overlay, SwitchPointCache entry, String id, List<SwitchPoint> refinementSwitchPoints) {
+        if (entry != null && entry.method().isRefined()) {
+            // Check for refinements in the given scope
+            RubyModule refinement = findRefinement(overlay, entry.method().getDefinedClass());
+
+            if (refinement == null) {
+                return refinedMethodOriginalMethodEntry2(overlay, id, entry, refinementSwitchPoints);
+            } else {
+                SwitchPointCache tmpEntry = refinement.search(id);
+                if (!tmpEntry.method().isRefined()) {
+                    return tmpEntry;
+                } else {
+                    return refinedMethodOriginalMethodEntry2(overlay, id, entry, refinementSwitchPoints);
+                }
+            }
+        }
+
+        return entry;
+    }
+
     @CRuby(value = "find_refinement", file = "vm_insnhelper.c")
     private static RubyModule findRefinement(RubyModule overlay, RubyModule target) {
         RefinementStore refinementStore;
@@ -2397,6 +2591,12 @@ public class RubyModule extends RubyObject {
     // The local method resolution logic. Overridden in IncludedModuleWrapper for recursion.
     protected DynamicMethod searchMethodCommon(String id) {
         return getMethods().get(id);
+    }
+
+    // The local method resolution logic. Overridden in IncludedModuleWrapper for recursion.
+    protected DynamicMethod searchMethodCommon2(String id, ArrayList<SwitchPoint> switchPoints) {
+        switchPoints.add(switchPointInvalidator.getSwitchPoint());
+        return searchMethodCommon(id);
     }
 
     @Deprecated(since = "10.0.0.0")
@@ -6998,6 +7198,7 @@ public class RubyModule extends RubyObject {
     protected volatile Map<String, DynamicMethod> methods;
     private static final VarHandle METHODS_HANDLE;
     protected Map<String, CacheEntry> cachedMethods;
+    protected Map<String, SwitchPointCache> switchPointCachedMethods;
     protected int generation;
     protected Integer generationObject;
 

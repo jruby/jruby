@@ -221,4 +221,17 @@ public class PrependedModule extends RubyClass implements DelegatedModule {
         }
     }
 
+    /**
+     * Invalidate the method cache of this class and all descendants under lock.
+     *
+     * @param context
+     */
+    public void invalidateMethodCache(ThreadContext context) {
+        super.invalidateMethodCache(context);
+
+        if (origin.isModule()) {
+            origin.invalidateMethodCache(context);
+        }
+    }
+
 }
