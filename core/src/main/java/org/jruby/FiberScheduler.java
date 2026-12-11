@@ -55,11 +55,18 @@ public class FiberScheduler {
         if (fptr == null) return Helpers.invoke(context, scheduler, "io_wait", io, events, timeout);
 
         OpenFile.SchedulerWaiter waiter = fptr.addSchedulerWaiter(scheduler, context.getFiberCurrentThread(), context.getFiber());
+        IRubyObject result;
+        RubyException interrupt;
         try {
-            return Helpers.invoke(context, scheduler, "io_wait", io, events, timeout);
+            result = Helpers.invoke(context, scheduler, "io_wait", io, events, timeout);
         } finally {
-            fptr.removeSchedulerWaiter(waiter);
+            interrupt = fptr.removeSchedulerWaiter(waiter);
         }
+
+        // MRI: rb_thread_io_blocking_operation_body, for a scheduler that resumed the fiber without the error
+        if (interrupt != null) throw interrupt.toThrowable();
+
+        return result;
     }
 
     @CRuby(value = "rb_fiber_scheduler_fiber_interrupt", file = "scheduler.c")
