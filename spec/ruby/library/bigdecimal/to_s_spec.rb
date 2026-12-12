@@ -60,8 +60,8 @@ describe "BigDecimal#to_s" do
   end
 
   it "raises ArgumentError if the number of digits is not positive" do
-    -> { BigDecimal("3.14159").to_s(0) }.should raise_error(ArgumentError, "argument must be positive")
-    -> { BigDecimal("3.14159").to_s(-1) }.should raise_error(ArgumentError, "argument must be positive")
+    -> { BigDecimal("3.14159").to_s(0) }.should.raise(ArgumentError, "argument must be positive")
+    -> { BigDecimal("3.14159").to_s(-1) }.should.raise(ArgumentError, "argument must be positive")
   end
 
   it "inserts a space every n chars to integer part, if integer n is supplied" do

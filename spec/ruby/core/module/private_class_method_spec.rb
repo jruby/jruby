@@ -98,7 +98,7 @@ describe "Module#private_class_method" do
         def self.bar() "bar" end
         private_class_method names
       end
-      -> { c.foo }.should raise_error(NoMethodError)
+      -> { c.foo }.should.raise(NoMethodError)
       c.bar.should == "bar"
     end
   end

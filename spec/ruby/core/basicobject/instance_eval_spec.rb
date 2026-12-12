@@ -191,10 +191,10 @@ describe "BasicObject#instance_eval" do
   it "raises a TypeError when defining methods on a Float or a deduplicated String" do
     -> do
       1.5.instance_eval { def foo; end }
-    end.should raise_error(TypeError)
+    end.should.raise(TypeError)
     -> do
       (-"instance_eval_spec_deduplicated").instance_eval { def foo; end }
-    end.should raise_error(TypeError)
+    end.should.raise(TypeError)
   end
 
   describe "class variables lookup" do

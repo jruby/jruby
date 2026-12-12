@@ -106,7 +106,7 @@ describe "Module#public_class_method" do
       end
 
       c.foo.should == "foo"
-      -> { c.bar }.should raise_error(NoMethodError)
+      -> { c.bar }.should.raise(NoMethodError)
     end
   end
 end
