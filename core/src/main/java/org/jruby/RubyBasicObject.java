@@ -304,8 +304,8 @@ public class RubyBasicObject implements Cloneable, IRubyObject, Serializable, Co
      */
    protected final void testFrozen() {
        if (isFrozen()) {
-           var context = getRuntime().getCurrentContext();
-           throw context.runtime.newFrozenError((isClass() ? "Class: " : (isModule() ? "Module: " : "object: ")) + inspect(context), this);
+           // newFrozenError appends the inspected object, so only pass the description
+           throw getRuntime().newFrozenError(isClass() ? "Class" : (isModule() ? "Module" : "object"), this);
        }
    }
 
@@ -2189,7 +2189,8 @@ public class RubyBasicObject implements Cloneable, IRubyObject, Serializable, Co
      * If possible, call this instead of {@link #testFrozen}.
      */
     public void checkFrozen() {
-        testFrozen();
+        // like rb_check_frozen, which names the object's class
+        if (isFrozen()) throw getRuntime().newFrozenError(this);
     }
 
     /* obj_respond_to
