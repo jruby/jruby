@@ -1471,7 +1471,7 @@ public class RubyArrayNative<T extends IRubyObject> extends RubyArray<T> {
         }
 
         final int len = realLength;
-        store(((long) len) + items.length - 1, context.nil);
+        store(context, ((long) len) + items.length - 1, context.nil);
 
         try {
             System.arraycopy(values, begin, values, begin + items.length, len);
@@ -1523,7 +1523,7 @@ public class RubyArrayNative<T extends IRubyObject> extends RubyArray<T> {
     public IRubyObject aset(ThreadContext context, IRubyObject arg0, IRubyObject arg1) {
         modifyCheck(context);
         if (arg0 instanceof RubyFixnum) {
-            store(((RubyFixnum) arg0).getValue(), arg1);
+            store(context, ((RubyFixnum) arg0).getValue(), arg1);
         } else if (arg0 instanceof RubyRange range) {
             int beg0 = checkLongForInt(context, range.begLen0(context, realLength));
             int beg1 = checkLongForInt(context, range.begLen1(context, realLength, beg0));
@@ -1551,7 +1551,7 @@ public class RubyArrayNative<T extends IRubyObject> extends RubyArray<T> {
             int beg = checkInt(context, range.begLen0(context, realLength));
             splice(context, beg, checkInt(context, range.begLen1(context, realLength, beg)), arg1);
         } else {
-            store(toLong(context, arg0), arg1);
+            store(context, toLong(context, arg0), arg1);
         }
     }
 
@@ -2506,7 +2506,7 @@ public class RubyArrayNative<T extends IRubyObject> extends RubyArray<T> {
                 value = e;
                 continue;
             }
-            if (i1 != i2) store(i2, e);
+            if (i1 != i2) store(context, i2, e);
             i2++;
         }
 
