@@ -32,6 +32,19 @@ public abstract class IRBlockBody extends ContextAwareBlockBody {
         this.lineNumber = line;
     }
 
+    private String backtraceFrameName;
+
+    /** This block's Ruby 3.4+ frame name (see IRScope#getBlockFrameName). */
+    protected final String backtraceName(String frameName) {
+        String cached = backtraceFrameName;
+        if (cached != null) return cached;
+        IRScope self = scope.getIRScope();
+        if (self == null) return frameName;
+        String name = self.getBlockBacktraceLabel(frameName);
+        if (self.isBlockFrameNameStatic()) backtraceFrameName = name;
+        return name;
+    }
+
     @Override
     public abstract boolean canCallDirect();
 

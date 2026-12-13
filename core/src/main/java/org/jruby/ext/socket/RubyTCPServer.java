@@ -61,6 +61,7 @@ import static org.jruby.api.Convert.asSymbol;
 import static org.jruby.api.Define.defineClass;
 import static org.jruby.api.Error.argumentError;
 import static org.jruby.api.Error.typeError;
+import static org.jruby.api.Convert.toInt;
 
 @JRubyClass(name="TCPServer", parent="TCPSocket")
 public class RubyTCPServer extends RubyTCPSocket {
@@ -108,7 +109,8 @@ public class RubyTCPServer extends RubyTCPSocket {
         try {
             InetAddress addr = SocketUtils.getRubyInetAddress(context, host);
 
-            ssc = ServerSocketChannel.open();
+            ssc = ServerSocketChannel.open(addr instanceof java.net.Inet6Address ?
+                    java.net.StandardProtocolFamily.INET6 : java.net.StandardProtocolFamily.INET);
             ssc.socket().setReuseAddress(true);
 
             InetSocketAddress socket_address = new InetSocketAddress(addr, port);
@@ -301,17 +303,18 @@ public class RubyTCPServer extends RubyTCPSocket {
 
     @JRubyMethod(name = "listen")
     public IRubyObject listen(ThreadContext context, IRubyObject backlog) {
+        toInt(context, backlog);
         return RubyFixnum.zero(context.runtime);
     }
 
     @JRubyMethod(name = "peeraddr", rest = true)
     public IRubyObject peeraddr(ThreadContext context, IRubyObject[] args) {
-        throw context.runtime.newNotImplementedError("not supported");
+        throw context.runtime.newErrnoENOTCONNError();
     }
 
     @JRubyMethod(name = "getpeername", rest = true)
     public IRubyObject getpeername(ThreadContext context, IRubyObject[] args) {
-        throw context.runtime.newNotImplementedError("not supported");
+        throw context.runtime.newErrnoENOTCONNError();
     }
 
     @JRubyMethod(rest = true, meta = true)

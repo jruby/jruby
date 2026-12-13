@@ -276,55 +276,66 @@ public enum SocketType {
         }
     },
 
-    // A JDK unix domain channel from UnixDomain.pair, so it is unnamed like a socketpair(2) end.
     UNIX_NIO(Sock.SOCK_STREAM) {
-        private SocketChannel toSocket(Channel channel) {
-            return (SocketChannel)channel;
-        }
-
-        public void shutdownInput(Channel channel) throws IOException {
-            toSocket(channel).shutdownInput();
-        }
-
-        public void shutdownOutput(Channel channel) throws IOException {
-            toSocket(channel).shutdownOutput();
-        }
-
         public SocketAddress getRemoteSocketAddress(Channel channel) {
-            return new UnixSocketAddress(new File(""));
+            try {
+                return UnixDomain.remoteAddress(channel);
+            } catch (IOException ioe) {
+                return null;
+            }
         }
 
         public SocketAddress getLocalSocketAddress(Channel channel) {
-            return new UnixSocketAddress(new File(""));
+            try {
+                return UnixDomain.localAddress(channel);
+            } catch (IOException ioe) {
+                return null;
+            }
+        }
+
+        public void shutdownInput(Channel channel) throws IOException {
+            if (channel instanceof SocketChannel sc) sc.shutdownInput();
+            else if (channel instanceof UnixFdChannel ufc) UnixDomainNative.shutdown(ufc.fd(), UnixDomainNative.SHUT_RD);
+        }
+
+        public void shutdownOutput(Channel channel) throws IOException {
+            if (channel instanceof SocketChannel sc) sc.shutdownOutput();
+            else if (channel instanceof UnixFdChannel ufc) UnixDomainNative.shutdown(ufc.fd(), UnixDomainNative.SHUT_WR);
         }
 
         public int getSendBufferSize(Channel channel) throws IOException {
-            return toSocket(channel).getOption(StandardSocketOptions.SO_SNDBUF);
+            if (channel instanceof SocketChannel sc) return sc.getOption(StandardSocketOptions.SO_SNDBUF);
+            return fdView(channel).getOption(UnixSocketOptions.SO_SNDBUF);
         }
 
         public void setSendBufferSize(Channel channel, int size) throws IOException {
-            toSocket(channel).setOption(StandardSocketOptions.SO_SNDBUF, size);
+            if (channel instanceof SocketChannel sc) sc.setOption(StandardSocketOptions.SO_SNDBUF, size);
+            else fdView(channel).setOption(UnixSocketOptions.SO_SNDBUF, size);
         }
 
         public int getReceiveBufferSize(Channel channel) throws IOException {
-            return toSocket(channel).getOption(StandardSocketOptions.SO_RCVBUF);
+            if (channel instanceof SocketChannel sc) return sc.getOption(StandardSocketOptions.SO_RCVBUF);
+            return fdView(channel).getOption(UnixSocketOptions.SO_RCVBUF);
         }
 
         public void setReceiveBufferSize(Channel channel, int size) throws IOException {
-            toSocket(channel).setOption(StandardSocketOptions.SO_RCVBUF, size);
+            if (channel instanceof SocketChannel sc) sc.setOption(StandardSocketOptions.SO_RCVBUF, size);
+            else fdView(channel).setOption(UnixSocketOptions.SO_RCVBUF, size);
         }
 
         public int getSoLinger(Channel channel) throws IOException {
-            return toSocket(channel).getOption(StandardSocketOptions.SO_LINGER);
+            if (channel instanceof SocketChannel sc) return sc.getOption(StandardSocketOptions.SO_LINGER);
+            return super.getSoLinger(channel);
         }
 
         public void setSoLinger(Channel channel, boolean on, int seconds) throws IOException {
-            toSocket(channel).setOption(StandardSocketOptions.SO_LINGER, on ? seconds : -1);
+            if (channel instanceof SocketChannel sc) sc.setOption(StandardSocketOptions.SO_LINGER, on ? seconds : -1);
+            else super.setSoLinger(channel, on, seconds);
         }
 
         // The JDK has no SO_KEEPALIVE for unix sockets, so set it on the fd through a jnr view (never closed).
         private UnixSocketChannel fdView(Channel channel) {
-            return UnixSocketChannel.fromFD(FilenoUtil.filenoFrom(channel));
+            return UnixSocketChannel.fromFD(channel instanceof UnixFdChannel ufc ? ufc.fd() : FilenoUtil.filenoFrom(channel));
         }
 
         public boolean getKeepAlive(Channel channel) throws IOException {
@@ -339,6 +350,9 @@ public enum SocketType {
     UNKNOWN(Sock.SOCK_STREAM);
 
     public static SocketType forChannel(Channel channel) {
+        if (UnixDomain.isUnixChannel(channel)) {
+            return UNIX_NIO;
+        }
         if (channel instanceof SocketChannel) {
             return UnixDomain.isUnixChannel(channel) ? UNIX_NIO : SOCKET;
 

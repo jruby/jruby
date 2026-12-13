@@ -172,7 +172,18 @@ public class ChannelFD implements Closeable {
         if (ch instanceof SocketChannel) chSock = (SocketChannel)ch;
         else chSock = null;
         if (ch instanceof NativeSelectableChannel) chNative = (NativeSelectableChannel)ch;
-        else chNative = null;
+        else chNative = jepUnixNativeChannel(ch);
+
+        if (chSock != null && org.jruby.ext.socket.UnixDomain.isUnixChannel(ch)
+                && org.jruby.ext.socket.UnixDomainNative.available()) {
+            int fd = org.jruby.ext.socket.UnixDomain.fileno(ch);
+            if (!FilenoUtil.isFake(fd)) {
+                org.jruby.ext.socket.UnixSocketNativeChannel nativeIO =
+                        new org.jruby.ext.socket.UnixSocketNativeChannel(ch, fd);
+                chRead = nativeIO;
+                chWrite = nativeIO;
+            }
+        }
 
         if (chNative != null) {
             // we have an ENXIO channel, but need to know if it's a regular file to skip selection
@@ -195,6 +206,19 @@ public class ChannelFD implements Closeable {
                 isNativeFile = true;
             }
         }
+    }
+
+    private static NativeSelectableChannel jepUnixNativeChannel(Channel ch) {
+        if (!org.jruby.ext.socket.UnixDomain.isUnixChannel(ch)) return null;
+
+        int fd = org.jruby.ext.socket.UnixDomain.fileno(ch);
+        if (FilenoUtil.isFake(fd)) return null;
+
+        return new NativeSelectableChannel() {
+            @Override public int getFD() { return fd; }
+            @Override public boolean isOpen() { return ch.isOpen(); }
+            @Override public void close() throws IOException { ch.close(); }
+        };
     }
 
     public Channel ch;
