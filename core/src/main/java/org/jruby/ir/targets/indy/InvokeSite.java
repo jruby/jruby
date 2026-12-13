@@ -1390,7 +1390,7 @@ public abstract class InvokeSite extends MutableCallSite {
 
                 mh = SmartBinder.from(signature)
                         .cast(signature.replaceArg("self", "self", RubyStruct.class))
-                        .permute("self", "arg0")
+                        .permute("self", "context", "arg0")
                         .append("index", index)
                         .invokeVirtualQuiet(LOOKUP, "set").handle();
 

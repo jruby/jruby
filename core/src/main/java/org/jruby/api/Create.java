@@ -432,7 +432,7 @@ public class Create {
      */
     public static RubyStruct newStruct(ThreadContext context, RubyClass structClass, Block block) {
         RubyStruct struct = new RubyStruct(context, structClass);
-        struct.callInit(block);
+        struct.callInit(context, block);
         return struct;
     }
 
@@ -446,7 +446,7 @@ public class Create {
      */
     public static RubyStruct newStruct(ThreadContext context, RubyClass structClass, IRubyObject arg0, Block block) {
         RubyStruct struct = new RubyStruct(context, structClass);
-        struct.callInit(arg0, block);
+        struct.callInit(context, arg0, block);
         return struct;
     }
 
@@ -461,7 +461,7 @@ public class Create {
      */
     public static RubyStruct newStruct(ThreadContext context, RubyClass structClass, IRubyObject arg0, IRubyObject arg1, Block block) {
         RubyStruct struct = new RubyStruct(context, structClass);
-        struct.callInit(arg0, arg1, block);
+        struct.callInit(context, arg0, arg1, block);
         return struct;
     }
 
@@ -478,7 +478,7 @@ public class Create {
     public static RubyStruct newStruct(ThreadContext context, RubyClass structClass, IRubyObject arg0, IRubyObject arg1, IRubyObject arg2,
                                        Block block) {
         RubyStruct struct = new RubyStruct(context, structClass);
-        struct.callInit(arg0, arg1, arg2, block);
+        struct.callInit(context, arg0, arg1, arg2, block);
         return struct;
     }
 
@@ -494,7 +494,7 @@ public class Create {
      */
     public static RubyStruct newStruct(ThreadContext context, RubyClass structClass, IRubyObject[] args, Block block) {
         RubyStruct struct = new RubyStruct(context, structClass);
-        struct.callInit(args, block);
+        struct.callInit(context, args, block);
         return struct;
     }
 
