@@ -36,10 +36,6 @@ public class ReceiveKeywordArgInstr extends ReceiveArgBase implements FixedArity
         return true;
     }
 
-    public String getId() {
-        return key.idString();
-    }
-
     public RubySymbol getKey() {
         return key;
     }
