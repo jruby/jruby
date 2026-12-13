@@ -21,6 +21,16 @@ describe "Array#map" do
     a.should == ['a', 'b', 'c', 'd']
   end
 
+  it "yields each element to a block that takes multiple arguments" do
+    a = [[1, 2], :a, [3, 4]]
+    a.map { |x, y| x }.should == [1, :a, 3]
+    a.map { |x, y| y }.should == [2, nil, 4]
+  end
+
+  it "does not destructure an array nested in an element for a block that takes multiple arguments" do
+    [[[1]], [[2]], [[3]]].map { |x, y| [x, y] }.should == [[[1], nil], [[2], nil], [[3], nil]]
+  end
+
   it "returns the evaluated value of block if it broke in the block" do
     a = ['a', 'b', 'c', 'd']
     b = a.map {|i|

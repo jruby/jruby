@@ -266,7 +266,7 @@ public class RubyArrayOneObject extends RubyArraySpecialized {
 
         if (!block.isGiven()) return makeShared();
 
-        return new RubyArrayOneObject(context.runtime, block.yieldNonArray(context, value, null));
+        return new RubyArrayOneObject(context.runtime, block.yield(context, value));
     }
 
     @Override
