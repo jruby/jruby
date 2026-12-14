@@ -60,14 +60,23 @@ public class PrependedModule extends RubyClass implements DelegatedModule {
         if (superClass != null) {
             classIndex(superClass.getClassIndex()); // use same ClassIndex as metaclass, since we're technically still of that type
         }
+        // Share the table until takeOriginMethods. super and new definitions already use this holder.
         this.methods = prependedClass.getMethodsForWrite();
-        prependedClass.methods = null;
         prependedClass.methodLocation = this;
+    }
+
+    /**
+     * Remove the methods from the original type, leaving them only on this holder. Call this
+     * after the holder is the original's superclass, so lookups always find the methods.
+     */
+    void takeOriginMethods() {
+        // Volatile write: a lookup that sees no methods also sees the new superclass
+        origin.methods = null;
 
         Map<String, DynamicMethod> methods = getMethods();
         for (Map.Entry<String, DynamicMethod> entry : methods.entrySet()) {
             DynamicMethod method = entry.getValue();
-            if (moveRefinedMethod(entry.getKey(), method, prependedClass)) {
+            if (moveRefinedMethod(entry.getKey(), method, origin)) {
                 methods.remove(entry.getKey());
             }
         }
