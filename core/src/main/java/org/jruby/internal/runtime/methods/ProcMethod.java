@@ -96,7 +96,9 @@ public class ProcMethod extends DynamicMethod implements PositionAware, IRMethod
             // Otherwise, the block left without :b_return (break or an exception), or hooks were enabled during the call.
             boolean started = frame == null || frame.getState() != BmethodFrame.State.ENTERED;
             boolean returned = frame != null && frame.getState() == BmethodFrame.State.RETURNED;
-            if (started && !returned) traceReturnAfterBlock(context, body, value);
+            if (started && !returned && context.traceEvents.hasEventHooks()) {
+                traceReturnAfterBlock(context, body, value);
+            }
         }
     }
 
