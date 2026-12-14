@@ -148,9 +148,9 @@ public class TraceEventManager {
             returnValueTrace.setTarget(VALUE_TRACE_ON);
         }
 
-        // Always, like the interpreter: a define_method method fires :call from its block's :b_call site and records
-        // the block's frame there for its :return. A :call or :return hook added during the call, while another hook
-        // was already on, relies on that.
+        // Always, like the interpreter: a define_method method fires :call from its block's :b_call site and marks
+        // the block's frame there, so its :return can fire from :b_return. A :call or :return hook added during the
+        // call, while another hook was already on, relies on that.
         bcallTrace.setTarget(B_TRACE_ON);
 
         if (hook.isInterestedInEvent(RubyEvent.B_RETURN) || hook.isInterestedInEvent(RubyEvent.RETURN)) {

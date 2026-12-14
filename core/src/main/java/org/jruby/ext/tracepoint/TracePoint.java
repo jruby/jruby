@@ -306,15 +306,20 @@ public class TracePoint extends RubyObject {
     }
 
     // A method from define_method has no trace instructions of its own. ProcMethod fires its :call and :return on the
-    // first and last line of its block, like the block's :b_call and :b_return.
+    // lines of its block's :b_call and :b_return.
     private static void addProcMethodEvents(ProcMethod method, EnumSet<RubyEvent> events,
                                             EnumMap<RubyEvent, Map<String, Set<Integer>>> found) {
         String name = method.getName();
         if (events.contains(RubyEvent.CALL)) {
             addTargetEvent(found, RubyEvent.CALL, name, method.traceCallLine());
         }
-        if (events.contains(RubyEvent.RETURN)) {
-            addTargetEvent(found, RubyEvent.RETURN, name, method.traceReturnLine());
+        InterpreterContext ic = method.getClosure().getInterpreterContext();
+        if (events.contains(RubyEvent.RETURN) && ic != null) {
+            for (Instr instr : ic.getInstructions()) {
+                if (instr instanceof TraceInstr trace && trace.getEvent() == RubyEvent.B_RETURN) {
+                    addTargetEvent(found, RubyEvent.RETURN, name, trace.getLinenumber());
+                }
+            }
         }
     }
 

@@ -93,13 +93,21 @@ public class ProcMethod extends DynamicMethod implements PositionAware, IRMethod
             return value;
         } finally {
             // A block that failed its positional arity check never started, so it fires no :return either.
-            // Otherwise, the block left without :b_return (return, break or an exception), or hooks were enabled
-            // during the call.
+            // Otherwise, the block left without :b_return (break or an exception), or hooks were enabled during the call.
             boolean started = frame == null || frame.getState() != BmethodFrame.State.ENTERED;
             boolean returned = frame != null && frame.getState() == BmethodFrame.State.RETURNED;
-            if (started && !returned) {
-                trace(context, RubyEvent.RETURN, value, closure.getFile(), traceReturnLine());
-            }
+            if (started && !returned) traceReturnAfterBlock(context, body, value);
+        }
+    }
+
+    // The block's frame is gone by now. Push it again, so hooks see the method's self. Its local variables are gone,
+    // so unlike in CRuby the binding is not the method's, and the line is the block's last line, not the raise.
+    private void traceReturnAfterBlock(ThreadContext context, Block body, IRubyObject value) {
+        Frame prevFrame = context.preYieldNoScope(body);
+        try {
+            trace(context, RubyEvent.RETURN, value, closure.getFile(), closure.getEndLine() + 1);
+        } finally {
+            context.postYieldNoScope(prevFrame);
         }
     }
 
@@ -215,15 +223,5 @@ public class ProcMethod extends DynamicMethod implements PositionAware, IRMethod
      */
     public int traceCallLine() {
         return closure.getLine() + 1;
-    }
-
-    /**
-     * The line of this method's :return when its block fires no :b_return, the last line of its block. Only for a
-     * block with Ruby code ({@link #getClosure()} is not null).
-     *
-     * @return the 1-based line (IR lines are 0-based)
-     */
-    public int traceReturnLine() {
-        return closure.getEndLine() + 1;
     }
 }
