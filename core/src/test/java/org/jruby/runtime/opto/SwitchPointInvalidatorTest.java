@@ -7,6 +7,7 @@ import org.jruby.Ruby;
 import org.jruby.RubyClass;
 import org.jruby.RubyModule;
 import org.jruby.RubyInstanceConfig;
+import org.jruby.ir.targets.indy.CachingStrategy;
 import org.jruby.util.cli.Options;
 import org.junit.Test;
 
@@ -45,6 +46,10 @@ public class SwitchPointInvalidatorTest {
     @Test
     public void singletonClosureWriteDuringBulkInvalidationUsesTheNewReader() {
         assumeTrue("requires indy dispatch", Options.COMPILE_INVOKEDYNAMIC.load());
+
+        // skip if caching strategy is not LEGACY, since CHAINED does not access the same invalidators
+        if (Options.INVOKEDYNAMIC_CACHING_STRATEGY.load() != CachingStrategy.LEGACY) return;
+
         RubyInstanceConfig config = new RubyInstanceConfig();
         config.setCompileMode(RubyInstanceConfig.CompileMode.JIT);
         config.setJitThreshold(0);

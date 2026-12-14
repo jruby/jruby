@@ -122,6 +122,7 @@ import org.jruby.runtime.backtrace.RubyStackTraceElement;
 import org.jruby.runtime.builtin.IRubyObject;
 import org.jruby.runtime.callsite.CacheEntry;
 import org.jruby.runtime.callsite.CachingCallSite;
+import org.jruby.runtime.callsite.SwitchPointCache;
 import org.jruby.runtime.load.LoadService;
 import org.jruby.runtime.marshal.MarshalDumper;
 import org.jruby.runtime.marshal.MarshalLoader;
@@ -2065,26 +2066,6 @@ public class RubyModule extends RubyObject {
         return searchWithCache(name).method;
     }
 
-    public record SwitchPointCache(SwitchPoint[] switchPoints, CacheEntry cacheEntry) {
-        public static final SwitchPointCache NULL_CACHE = new SwitchPointCache(new SwitchPoint[0], CacheEntry.NULL_CACHE);
-
-        public boolean typeOk(RubyClass incomingType) {
-            return cacheEntry.typeOk(incomingType);
-        }
-
-        public DynamicMethod method() {
-            return cacheEntry.method;
-        }
-
-        public RubyModule sourceModule() {
-            return cacheEntry.sourceModule;
-        }
-
-        public int token() {
-            return cacheEntry.token;
-        }
-    }
-
     /**
      * Search for the named method in this class and in superclasses, and if found return the CacheEntry representing
      * the method and this class's serial number.
@@ -2094,7 +2075,7 @@ public class RubyModule extends RubyObject {
      * @param name the method name
      * @return the CacheEntry corresponding to the method and this class's serial number
      */
-    public CacheEntry searchWithCache(String name) {
+    public final CacheEntry searchWithCache(String name) {
         return searchWithCacheAndRefinements(name, null);
     }
 
@@ -2107,7 +2088,7 @@ public class RubyModule extends RubyObject {
      * @param name the method name
      * @return the CacheEntry corresponding to the method and this class's serial number
      */
-    public SwitchPointCache search(String name) {
+    public final SwitchPointCache search(String name) {
         return searchWithCacheAndRefinements2(name, null);
     }
 
@@ -2151,7 +2132,7 @@ public class RubyModule extends RubyObject {
             entry = searchWithCacheMiss2(getRuntime(), id);
         }
 
-        if (entry.cacheEntry.method.isRefined()) {
+        if (entry.method().isRefined()) {
             return searchRefinedMethod2(id, refinedScope, entry);
         }
 
@@ -2241,7 +2222,7 @@ public class RubyModule extends RubyObject {
             refinementSwitchPoints.toArray(newSwitchPoints);
             System.arraycopy(entry.switchPoints(), 0, newSwitchPoints, refinementSwitchPoints.size(), entry.switchPoints().length);
             return new SwitchPointCache(newSwitchPoints, cacheEntryFactory.newCacheEntry(id, ((RefinedWrapper) method).getWrapped(), entry.sourceModule(), entry.token()));
-        } else if ((superClass = entry.cacheEntry.sourceModule.getSuperClass()) == null) {
+        } else if ((superClass = entry.sourceModule().getSuperClass()) == null) {
             // marker with no scope and no super, no method
             return SwitchPointCache.NULL_CACHE;
         } else {
@@ -2346,7 +2327,7 @@ public class RubyModule extends RubyObject {
         SwitchPointCache cacheEntry = getMethodLocation().getSwitchPointCachedMethods().get(name);
 
         if (cacheEntry != null) {
-            if (cacheEntry.cacheEntry.token == getGeneration()) {
+            if (cacheEntry.token() == getGeneration()) {
                 return cacheEntry;
             }
         }

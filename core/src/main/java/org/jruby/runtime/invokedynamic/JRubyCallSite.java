@@ -35,14 +35,14 @@ import java.lang.invoke.MutableCallSite;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.jruby.RubyClass;
-import org.jruby.RubyModule;
 import org.jruby.runtime.Block;
 
 import org.jruby.runtime.CallType;
 import org.jruby.runtime.ThreadContext;
 import org.jruby.runtime.builtin.IRubyObject;
+import org.jruby.runtime.callsite.CacheEntry;
 
-public class JRubyCallSite extends MutableCallSite {
+public class JRubyCallSite<CacheType> extends MutableCallSite {
 
     public static final AtomicLong SITE_ID = new AtomicLong(1);
 
@@ -55,13 +55,14 @@ public class JRubyCallSite extends MutableCallSite {
     private final Signature fullSignature;
     private final int arity;
 
-    RubyModule.SwitchPointCache entry = RubyModule.SwitchPointCache.NULL_CACHE;
+    CacheType entry;
 
-    JRubyCallSite(Lookup lookup, MethodType type, CallType callType, String file, int line, String name) {
+    JRubyCallSite(Lookup lookup, MethodType type, CallType callType, String file, int line, String name, CacheType defaultCache) {
         super(type);
 
         this.name = name;
         this.callType = callType;
+        this.entry = defaultCache;
 
         Signature startSig;
         int argOffset;

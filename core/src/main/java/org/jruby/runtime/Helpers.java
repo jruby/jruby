@@ -74,6 +74,7 @@ import org.jruby.runtime.JavaSites.HelpersSites;
 import org.jruby.runtime.backtrace.BacktraceData;
 import org.jruby.runtime.builtin.IRubyObject;
 import org.jruby.runtime.callsite.CacheEntry;
+import org.jruby.runtime.callsite.SwitchPointCache;
 import org.jruby.runtime.invokedynamic.MethodNames;
 import org.jruby.util.ArraySupport;
 import static org.jruby.util.BitPacker.pack;
@@ -617,16 +618,6 @@ public class Helpers {
                 method,
                 selfClass,
                 token);
-    }
-
-    public static RubyModule.SwitchPointCache createMethodMissingEntry2(ThreadContext context, RubyClass selfClass, CallType callType, Visibility visibility, int token, String methodName, SwitchPoint[] switchPoints) {
-        DynamicMethod method = selectMethodMissing(context, selfClass, visibility, methodName, callType);
-        return new RubyModule.SwitchPointCache(
-                switchPoints,
-                new CacheEntry(
-                        method,
-                        selfClass,
-                        token));
     }
 
     public static String encodeLongString(List<Long> values) {
