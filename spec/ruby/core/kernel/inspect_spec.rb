@@ -86,6 +86,19 @@ describe "Kernel#inspect" do
       inspected.should ==  %{#<BasicObject:0x00 @host="localhost", @user="root", @password="hunter2">}
     end
 
+    it "does not call #method_missing for #instance_variables_to_inspect" do
+      obj = Object.new
+      obj.instance_eval do
+        @host = "localhost"
+      end
+      obj.singleton_class.class_eval do
+        def method_missing(name, *args) = self
+      end
+
+      inspected = obj.inspect.sub(/^#<Object:0x[0-9a-f]+/, '#<Object:0x00')
+      inspected.should == '#<Object:0x00 @host="localhost">'
+    end
+
     it "raises an error if #instance_variables_to_inspect returns an invalid value" do
       obj = Object.new
       obj.instance_eval do

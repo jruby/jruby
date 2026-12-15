@@ -1,1 +1,2 @@
 windows:IO#pread raised Errno::EINVAL for negative values of offset
+fails:IO#pread does not modify the buffer if the system call fails

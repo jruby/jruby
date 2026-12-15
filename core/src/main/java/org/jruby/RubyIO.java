@@ -1004,6 +1004,15 @@ public class RubyIO extends RubyObject implements IOEncodable, Closeable, Flusha
                     }
                 }
             }
+
+            // set to nonblocking if possible (Ruby 3.0 change for IO/fiber scheduling)
+            if (fd.chSelect != null) {
+                try {
+                    fd.chSelect.configureBlocking(false);
+                } catch (IOException ioe) {
+                    // ignore, can't set nonblocking
+                }
+            }
         } else {
             fd = runtime.getFilenoUtil().getWrapperFromFileno(fileno);
 
@@ -1117,9 +1126,6 @@ public class RubyIO extends RubyObject implements IOEncodable, Closeable, Flusha
 
         // TODO: MRI has a method name in ArgumentError. 
         // e.g. `for_fd': wrong number of arguments (given 3, expected 1..2)
-        if (modeValue != null && !modeValue.isNil() && !(modeValue instanceof RubyInteger) && !(modeValue instanceof RubyString)) {
-            throw argumentError(context, 3, 1, 2);
-        }
         if (!hasKeywords(callInfo)) throw argumentError(context, 3, 1, 2);
 
         return initializeCommon(context, fileno, modeValue, options);
@@ -4611,6 +4617,8 @@ public class RubyIO extends RubyObject implements IOEncodable, Closeable, Flusha
         openFile.setMode(modes.getOpenFileFlags() | OpenFile.SYNC);
         openFile.setProcess(process);
 
+        Ruby runtime = context.runtime;
+
         if (openFile.isReadable()) {
             Channel inChannel;
             if (process.getInput() != null) {
@@ -4621,7 +4629,7 @@ public class RubyIO extends RubyObject implements IOEncodable, Closeable, Flusha
                 inChannel = Channels.newChannel(process.getInputStream());
             }
 
-            ChannelFD main = new ChannelFD(inChannel, context.runtime.getPosix(), context.runtime.getFilenoUtil());
+            ChannelFD main = new ChannelFD(inChannel, runtime.getPosix(), runtime.getFilenoUtil());
 
             openFile.setFD(main);
         }
@@ -4635,7 +4643,7 @@ public class RubyIO extends RubyObject implements IOEncodable, Closeable, Flusha
                 outChannel = Channels.newChannel(process.getOutputStream());
             }
 
-            ChannelFD pipe = new ChannelFD(outChannel, context.runtime.getPosix(), context.runtime.getFilenoUtil());
+            ChannelFD pipe = new ChannelFD(outChannel, runtime.getPosix(), runtime.getFilenoUtil());
 
             // if also readable, attach as tied IO; otherwise, primary IO
             if (openFile.isReadable()) {
@@ -5214,7 +5222,7 @@ public class RubyIO extends RubyObject implements IOEncodable, Closeable, Flusha
         }
 
         while (true) {
-            context.blockingThreadPoll();
+            ThreadContext.blockingThreadPoll(context);
 
             if (length > 0 && length < chunkSize) {
                 // last read should limit to remaining length
@@ -5283,13 +5291,17 @@ public class RubyIO extends RubyObject implements IOEncodable, Closeable, Flusha
         try {
             int read = OpenFile.preadInternal(context, fptr, fd, wrap, from, length);
 
+            // Like CRuby, a failed read keeps the length of the buffer.
+            if (read < 0) throw context.runtime.newErrnoFromErrno(fptr.errno(), fptr.getPath());
+
+            if (read == 0) {
+                string.setReadLength(0);
+                throw context.runtime.newEOFError();
+            }
+
             string.setReadLength(read);
 
             return string;
-        } catch (EOFError e) {
-            string.setReadLength(0);
-
-            throw e;
         } finally {
             if (locked) fptr.unlock();
         }
@@ -5312,6 +5324,8 @@ public class RubyIO extends RubyObject implements IOEncodable, Closeable, Flusha
         boolean locked = fptr.lock();
         try {
             int written = OpenFile.pwriteInternal(context, fptr, fd, wrap, off, length);
+
+            if (written < 0) throw context.runtime.newErrnoFromErrno(fptr.errno(), fptr.getPath());
 
             return asFixnum(context, written);
         } finally {

@@ -607,7 +607,7 @@ public class RuntimeCache {
     }
 
     private static RubyClass pollAndGetClass(ThreadContext context, IRubyObject self) {
-        context.callThreadPoll();
+        ThreadContext.callThreadPoll(context);
         RubyClass selfType = self.getMetaClass();
         return selfType;
     }

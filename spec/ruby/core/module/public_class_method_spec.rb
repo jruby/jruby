@@ -91,4 +91,22 @@ describe "Module#public_class_method" do
       c.foo.should == "foo"
     end
   end
+
+  context "when single argument is passed and responds to #to_ary" do
+    it "makes the class methods it converts to public" do
+      names = mock("method names")
+      names.should_receive(:to_ary).and_return([:foo])
+      c = Class.new do
+        class << self
+          private
+          def foo() "foo" end
+          def bar() "bar" end
+        end
+        public_class_method names
+      end
+
+      c.foo.should == "foo"
+      -> { c.bar }.should raise_error(NoMethodError)
+    end
+  end
 end

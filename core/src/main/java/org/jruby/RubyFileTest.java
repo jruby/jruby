@@ -46,6 +46,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import jnr.posix.FileStat;
+import org.jruby.anno.CRuby;
 import org.jruby.anno.JRubyMethod;
 import org.jruby.anno.JRubyModule;
 import org.jruby.platform.Platform;
@@ -179,16 +180,16 @@ public class RubyFileTest {
 
     @JRubyMethod(name = "identical?", module = true)
     public static IRubyObject identical_p(ThreadContext context, IRubyObject recv, IRubyObject filename1, IRubyObject filename2) {
-        FileResource file1 = fileResource(context, filename1);
-        FileResource file2 = fileResource(context, filename2);
-
         // Try posix first
         if (!Platform.IS_WINDOWS && context.runtime.getPosix().isNative()) {
-            FileStat stat1 = file1.stat();
-            FileStat stat2 = file2.stat();
+            FileStat stat1 = stat(context, filename1);
+            FileStat stat2 = stat(context, filename2);
 
             return asBoolean(context, stat1 != null && stat2 != null && stat1.isIdentical(stat2));
         }
+
+        FileResource file1 = fileResource(context, filename1);
+        FileResource file2 = fileResource(context, filename2);
 
         // fallback to NIO2 to support more platforms
         if (file1.exists() && file2.exists()) {
@@ -202,6 +203,15 @@ public class RubyFileTest {
         }
 
         return context.fals;
+    }
+
+    @CRuby(value = "rb_stat", file = "file.c")
+    private static FileStat stat(ThreadContext context, IRubyObject arg) {
+        IRubyObject io = TypeConverter.ioCheckIO(context.runtime, arg);
+        if (io.isNil()) return fileResource(context, arg).stat();
+
+        int fd = ((RubyIO) io).getOpenFileChecked().fd().realFileno;
+        return fd < 0 ? null : context.runtime.getPosix().fstat(fd);
     }
 
     @JRubyMethod(name = "owned?", module = true)

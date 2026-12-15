@@ -306,7 +306,7 @@ public class SizedQueue extends Queue {
                     putInternal(context, value);
                     return SizedQueue.this;
                 } catch (InterruptedException ie) {
-                    context.blockingThreadPoll();
+                    ThreadContext.blockingThreadPoll(context);
                 }
             }
         }
@@ -335,7 +335,7 @@ public class SizedQueue extends Queue {
                     boolean result = offerInternal(context, value, remaining, TimeUnit.NANOSECONDS);
                     return !result ? context.nil : SizedQueue.this;
                 } catch (InterruptedException ie) {
-                    context.blockingThreadPoll();
+                    ThreadContext.blockingThreadPoll(context);
                 }
             }
         }

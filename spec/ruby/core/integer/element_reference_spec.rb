@@ -115,6 +115,15 @@ describe "Integer#[]" do
         0b101001101[2..8].should == 0b1010011
       end
 
+      it "accepts an object that responds to #begin, #end and #exclude_end?" do
+        range = mock("range")
+        range.should_receive(:begin).and_return(2)
+        range.should_receive(:end).and_return(5)
+        range.should_receive(:exclude_end?).and_return(false)
+
+        0b101001101[range].should == 0b0011
+      end
+
       it "ensures n[i..j] equals to (n >> i) & ((1 << (j - i + 1)) - 1)" do
         n = 0b101001101; i = 2; j = 5
         n[i..j].should == (n >> i) & ((1 << (j - i + 1)) - 1)

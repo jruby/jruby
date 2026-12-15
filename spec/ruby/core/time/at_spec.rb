@@ -216,6 +216,23 @@ describe "Time.at" do
       @epoch_time = Time.now.to_i
     end
 
+    it "uses the local time zone when nil" do
+      with_timezone("Europe/Amsterdam") do
+        time = Time.at(0, in: nil)
+        time.utc?.should == false
+        time.utc_offset.should == 3600
+        time.should == Time.at(0)
+      end
+    end
+
+    it "keeps the time zone of a Time argument when nil" do
+      t = Time.new(2025, 12, 31, 3, 0, 0, "+03:00")
+      time = Time.at(t, in: nil)
+      time.utc?.should == false
+      time.utc_offset.should == 3*60*60
+      time.should == t
+    end
+
     it "could be UTC offset as a String in '+HH:MM or '-HH:MM' format" do
       time = Time.at(@epoch_time, in: "+05:00")
 

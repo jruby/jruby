@@ -65,7 +65,7 @@ public class InvokeDynamicSupport {
     ////////////////////////////////////////////////////////////////////////////
 
     public static RubyClass pollAndGetClass(ThreadContext context, IRubyObject self) {
-        context.callThreadPoll();
+        ThreadContext.callThreadPoll(context);
         return RubyBasicObject.getMetaClass(self);
     }
     

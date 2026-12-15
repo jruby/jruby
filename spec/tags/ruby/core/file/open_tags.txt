@@ -7,4 +7,3 @@ fails(OpenBSD, possibly broken IO flags or native access, https://github.com/jru
 fails(OpenBSD, possibly broken IO flags or native access, https://github.com/jruby/jruby/issues/9438):File.open can't read in a block when call open with File::TRUNC mode
 fails(OpenBSD, possibly broken IO flags or native access, https://github.com/jruby/jruby/issues/9438):File.open can't write in a block when call open with File::TRUNC mode
 fails(OpenBSD, possibly broken IO flags or native access, https://github.com/jruby/jruby/issues/9438):File.open raises an Errno::EEXIST if the file exists when open with File::RDONLY|File::TRUNC
-

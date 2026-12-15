@@ -19,7 +19,12 @@ module Signal
     oldhandler, installed = if block
       Signal::__jtrap_kernel(block, sig)
     else
-      cmd = cmd.to_s if Symbol === cmd
+      # MRI's trap_handler converts the command with rb_check_string_type, then takes a Symbol's name
+      if (str = String.try_convert(cmd))
+        cmd = str
+      elsif Symbol === cmd
+        cmd = cmd.to_s
+      end
       case cmd
       when Proc
         Signal::__jtrap_kernel(cmd, sig)

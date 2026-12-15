@@ -90,6 +90,22 @@ describe "BasicObject#instance_exec" do
     end.should.raise(TypeError)
   end
 
+  it "evaluates the block on receivers that can't have a singleton class" do
+    1.5.instance_exec { self }.should == 1.5
+    s = -"instance_exec_spec_deduplicated"
+    s.instance_exec { self }.should equal(s)
+    s.instance_exec { size }.should == s.size
+  end
+
+  it "raises a TypeError when defining methods on a Float or a deduplicated String" do
+    -> do
+      1.5.instance_exec { def foo; end }
+    end.should raise_error(TypeError)
+    -> do
+      (-"instance_exec_spec_deduplicated").instance_exec { def foo; end }
+    end.should raise_error(TypeError)
+  end
+
   quarantine! do # Not clean, leaves cvars lying around to break other specs
     it "scopes class var accesses in the caller when called on an Integer" do
       # Integer can take instance vars

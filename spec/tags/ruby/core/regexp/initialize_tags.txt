@@ -1,1 +1,0 @@
-fails(Ruby 4.1: Regexp instances frozen, Feature #8948, fixed by https://github.com/jruby/jruby/pull/10128):Regexp#initialize raises a FrozenError on an initialized non-literal Regexp

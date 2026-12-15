@@ -88,6 +88,12 @@ describe "Time.new with a utc_offset argument" do
       o.should_receive(:to_str).and_return("+05:30")
       Time.new(2000, 1, 1, 0, 0, 0, o).utc_offset.should == 19800
     end
+
+    it "does not use the argument as a timezone object" do
+      o = mock('string')
+      o.should_receive(:to_str).and_return("+05:30")
+      Time.new(2000, 1, 1, 0, 0, 0, o).zone.should == nil
+    end
   end
 
   it "returns a Time with UTC offset specified as UTC" do

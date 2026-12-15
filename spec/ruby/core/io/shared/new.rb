@@ -246,6 +246,14 @@ describe :io_new, shared: true do
     @io = IO.send(@method, @fd, mode)
   end
 
+  it "coerces mode with #to_str when keyword options are also passed" do
+    mode = mock("mode")
+    mode.should_receive(:to_str).and_return('w')
+    @io = IO.send(@method, @fd, mode, autoclose: false)
+    @io.should_not.autoclose?
+    @io.autoclose = true
+  end
+
   it "coerces mode with #to_str when passed in options" do
     mode = mock("mode")
     mode.should_receive(:to_str).and_return('w')

@@ -1,1 +1,4 @@
-fails:TracePoint#defined_class returns class or module of the method being called
+debug:TracePoint#defined_class returns class or module of the method being called
+debug:TracePoint#defined_class returns the singleton class for a singleton method
+debug:TracePoint#defined_class returns the prepended module for a method defined in it
+debug:TracePoint#defined_class returns the class for a method defined in a class that prepends a module

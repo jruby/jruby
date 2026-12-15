@@ -974,9 +974,18 @@ public class LoadService {
         }
 
         if (mainFile.exists()) {
-            this.mainScriptPath = mainFile.getAbsolutePath();
+            this.mainScriptPath = canonicalPath(mainFile);
         } else {
             this.mainScriptPath = filename;
+        }
+    }
+
+    // Resolve symlinks once, like CRuby, so the path stays the same if the link changes later
+    private static String canonicalPath(File file) {
+        try {
+            return file.getCanonicalPath();
+        } catch (IOException e) {
+            return file.getAbsolutePath();
         }
     }
 

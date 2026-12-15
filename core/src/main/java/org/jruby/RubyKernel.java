@@ -122,6 +122,7 @@ import static org.jruby.api.Convert.asSymbol;
 import static org.jruby.api.Convert.toInt;
 import static org.jruby.api.Create.allocArray;
 import static org.jruby.api.Create.dupString;
+import static org.jruby.api.Create.newArray;
 import static org.jruby.api.Create.newEmptyString;
 import static org.jruby.api.Create.newHash;
 import static org.jruby.api.Create.newSharedString;
@@ -1664,20 +1665,20 @@ public class RubyKernel {
         int lev;
         // Suitably large but no chance to overflow int when combined with level
         int len = 1 << 24;
+        RubyRange.RangeLike range;
         if (length != null) {
             lev = toInt(context, level);
             len = toInt(context, length);
-        } else if (level instanceof RubyRange) {
-            RubyRange range = (RubyRange) level;
-            IRubyObject first = range.begin(context);
+        } else if (level != null && (range = RubyRange.rangeValues(context, level)) != null) {
+            IRubyObject first = range.begin;
             lev = first.isNil() ? 0 : toInt(context, first);
-            IRubyObject last = range.end(context);
+            IRubyObject last = range.end;
             if (last.isNil()) {
                 len = 1 << 24;
             } else {
                 len = toInt(context, last) - lev;
             }
-            if (!range.isExcludeEnd()) len++;
+            if (!range.excl) len++;
             len = len < 0 ? 0 : len;
         } else if (level != null) {
             lev = toInt(context, level);
@@ -1746,8 +1747,8 @@ public class RubyKernel {
     }
 
     private static void warnObj(ThreadContext context, IRubyObject recv, IRubyObject arg, IRubyObject category) {
-        if (arg instanceof RubyArray) {
-            final RubyArray argAry = arg.convertToArray();
+        // MRI: rb_warn_m writes the messages with rb_io_puts, which converts each one with rb_check_array_type
+        if (TypeConverter.checkArrayType(context, arg) instanceof RubyArray argAry) {
             for (int i = 0; i < argAry.size(); i++) warnObj(context, recv, argAry.eltOk(i), category);
             return;
         }
@@ -1905,17 +1906,12 @@ public class RubyKernel {
         // ignore if it's not a global var
         if (var.charAt(0) != '$') return context.nil;
 
-        if (argc > 1) {
-            ArrayList<IRubyObject> success = new ArrayList<>(argc);
-            for (int i = 1; i < argc; i++) {
-                if (globalVariables(context).untraceVar(var, args[i])) success.add(args[i]);
-            }
-            return RubyArray.newArray(context.runtime, success);
-        } else {
-            globalVariables(context).untraceVar(var);
-        }
+        // Like CRuby: without a command (or with nil) remove all traces and return the removed commands,
+        // otherwise return [command] if it was a trace of the variable and nil if not.
+        IRubyObject command = argc > 1 ? args[1] : context.nil;
+        if (command.isNil()) return newArray(context, globalVariables(context).untraceVar(var));
 
-        return context.nil;
+        return globalVariables(context).untraceVar(var, command) ? newArray(context, command) : context.nil;
     }
 
     @JRubyMethod(required = 1, optional = 1, checkArity = false)
@@ -1963,7 +1959,7 @@ public class RubyKernel {
             while (true) {
                 block.yieldSpecific(context);
 
-                context.pollThreadEvents();
+                ThreadContext.pollThreadEvents(context);
             }
         }
         catch (RaiseException ex) {
@@ -2493,6 +2489,15 @@ public class RubyKernel {
     @JRubyMethod(name = "inspect")
     public static IRubyObject inspect(ThreadContext context, IRubyObject self) {
         return self.inspect(context);
+    }
+
+    /**
+     * Default for the hook Kernel#inspect calls, so a liberal method_missing is never asked for it.
+     */
+    @CRuby(value = "rb_obj_instance_variables_to_inspect", file = "object.c")
+    @JRubyMethod(name = "instance_variables_to_inspect", visibility = PRIVATE)
+    public static IRubyObject instance_variables_to_inspect(ThreadContext context, IRubyObject self) {
+        return context.nil;
     }
 
     @JRubyMethod(name = "instance_of?")

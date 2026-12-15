@@ -287,7 +287,10 @@ public class RubyRandom extends RubyRandomBase {
     static IRubyObject randKernel(ThreadContext context, IRubyObject self, IRubyObject arg) {
         RandomType random = getDefaultRand(context);
         if (arg == context.nil) return randFloat(context, random);
-        if (arg instanceof RubyRange) return randRandom(context, self, random, arg);
+        if (!(arg instanceof RubyFixnum)) {
+            IRubyObject v = randRange(context, self, arg, random);
+            if (v != context.fals) return v;
+        }
 
         RubyInteger max = toInteger(context, arg);
         if (max.isZero(context)) return randFloat(context, random);

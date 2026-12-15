@@ -83,6 +83,7 @@ import java.nio.ByteOrder;
 import java.nio.channels.Channel;
 import java.nio.channels.DatagramChannel;
 import java.nio.channels.SelectableChannel;
+import java.nio.channels.SelectionKey;
 
 import static jnr.constants.platform.TCP.TCP_INFO;
 import static jnr.constants.platform.TCP.TCP_KEEPCNT;
@@ -238,9 +239,7 @@ public class RubyBasicSocket extends RubyIO {
 
         if (channel instanceof DatagramChannel) {
             try {
-                DatagramChannel dgram = (DatagramChannel) channel;
-
-                dgram.receive(buffer);
+                receiveBlocking(context, this, (DatagramChannel) channel, buffer);
 
                 flipBuffer(buffer);
                 bytes = new ByteList(buffer.array(), buffer.position(), buffer.limit());
@@ -249,7 +248,7 @@ public class RubyBasicSocket extends RubyIO {
                 return null; // not reached
             }
         } else {
-            bytes = doRead(context, buffer);
+            bytes = doReadBlocking(context, buffer);
             if (bytes == null) return context.nil;
         }
 
@@ -291,26 +290,28 @@ public class RubyBasicSocket extends RubyIO {
         Channel channel = getChannel();
 
         if (channel instanceof DatagramChannel) {
+            DatagramChannel dgram = (DatagramChannel) channel;
+            boolean wasBlocking = dgram.isBlocking();
             try {
-                DatagramChannel dgram = (DatagramChannel) channel;
-
                 getOpenFile().setBlocking(runtime, false);
 
-                dgram.receive(buffer);
-
-                if (buffer.position() == 0) {
+                if (dgram.receive(buffer) == null) {
                     bytes = null;
                 } else {
                     flipBuffer(buffer);
                     bytes = new ByteList(buffer.array(), buffer.position(), buffer.limit());
                 }
             } catch (Exception e) {
-                if (exception) throwErrorFromException(runtime, e);
-                return context.nil;
+                throwErrorFromException(runtime, e);
+                return context.nil; // not reached
+            } finally {
+                if (wasBlocking) getOpenFile().setBlocking(runtime, true);
             }
         } else {
             bytes = doReadNonblock(context, buffer, exception);
         }
+
+        if (bytes == NONBLOCK_EOF) return context.nil; // MRI: nil once the peer has shut down
 
         return handleReturnBytes(context, bytes, str, "recvfrom(2)", exception);
     }
@@ -385,17 +386,20 @@ public class RubyBasicSocket extends RubyIO {
 
             getOpenFile().setBlocking(context.runtime, false);
 
-            dgram.receive(buffer);
-
-            if (buffer.position() == 0) {
+            if (dgram.receive(buffer) == null) {
                 bytes = null;
+            } else if (buffer.position() == 0) {
+                if (!exception) return context.nil;
+                throw context.runtime.newEOFError();
             } else {
                 flipBuffer(buffer);
                 bytes = new ByteList(buffer.array(), buffer.position(), buffer.limit());
             }
+        } catch (RaiseException re) {
+            throw re;
         } catch (Exception ex) {
-            if (exception) throwErrorFromException(context.runtime, ex);
-            return context.nil;
+            throwErrorFromException(context.runtime, ex);
+            return context.nil; // not reached
         } finally {
             if (Platform.IS_LINUX) {
                 // unset nonblocking to emulate recv(... MSG_DONTWAIT) leaving it blocking
@@ -549,12 +553,12 @@ public class RubyBasicSocket extends RubyIO {
 
             case SOL_SOCKET:
                 if (opt == SocketOption.SO_LINGER) {
-                    if (val instanceof RubyString) {
-                        int[] linger = Option.unpackLinger(val.convertToString().getByteList());
-                        socketType.setSoLinger(channel, linger[0] != 0, linger[1]);
-                    } else {
+                    // like bsock_setsockopt() in CRuby, a value that is not a Fixnum or a boolean is converted with #to_str
+                    if (val instanceof RubyFixnum || val instanceof RubyBoolean) {
                         throw runtime.newErrnoEINVALError("setsockopt(2)");
                     }
+                    int[] linger = Option.unpackLinger(val.convertToString().getByteList());
+                    socketType.setSoLinger(channel, linger[0] != 0, linger[1]);
                 } else {
                     socketType.setSocketOption(channel, opt, asNumber(context, val));
                 }
@@ -765,6 +769,14 @@ public class RubyBasicSocket extends RubyIO {
     }
 
     protected ByteList doRead(ThreadContext context, final ByteBuffer buffer) {
+        return readChannel(context, buffer) <= 0 ? null : new ByteList(buffer.array(), 0, buffer.position(), false);
+    }
+
+    /** doReadNonblock's result at EOF, apart from null for "no data yet": recv_nonblock returns nil for it. */
+    private static final ByteList NONBLOCK_EOF = new ByteList(0);
+
+    /** One read into buffer: bytes read, 0 if a non-blocking channel has nothing yet, -1 at EOF. */
+    private int readChannel(ThreadContext context, final ByteBuffer buffer) {
         OpenFile fptr;
 
         fptr = getOpenFileInitialized();
@@ -773,16 +785,55 @@ public class RubyBasicSocket extends RubyIO {
         try {
             context.getThread().beforeBlockingCall(context);
 
-            int read = openFile.readChannel().read(buffer);
-            if (read <= 0) return null;
-
-            return new ByteList(buffer.array(), 0, buffer.position(), false);
+            return openFile.readChannel().read(buffer);
         } catch (Exception e) {
             throwErrorFromException(context.runtime, e);
-            return null; // not reached
+            return -1; // not reached
         } finally {
             context.getThread().afterBlockingCall();
         }
+    }
+
+    private ByteList doReadBlocking(ThreadContext context, final ByteBuffer buffer) {
+        OpenFile fptr = getOpenFileInitialized();
+        fptr.checkReadable(context);
+
+        while (true) {
+            int read;
+
+            try {
+                context.getThread().beforeBlockingCall(context);
+
+                read = fptr.readChannel().read(buffer);
+            } catch (Exception e) {
+                throwErrorFromException(context.runtime, e);
+                return null; // not reached
+            } finally {
+                context.getThread().afterBlockingCall();
+            }
+
+            if (read > 0) return new ByteList(buffer.array(), 0, buffer.position(), false);
+            if (read < 0 || !buffer.hasRemaining()) return null;
+
+            waitUntilReadable(context, fptr);
+        }
+    }
+
+    /**
+     * Receive a datagram, waiting for one to arrive if the channel is nonblocking.
+     */
+    protected static SocketAddress receiveBlocking(ThreadContext context, RubyBasicSocket socket, DatagramChannel channel, ByteBuffer buffer) throws IOException {
+        SocketAddress sender;
+
+        while ((sender = channel.receive(buffer)) == null) {
+            waitUntilReadable(context, socket.getOpenFileInitialized());
+        }
+
+        return sender;
+    }
+
+    private static void waitUntilReadable(ThreadContext context, OpenFile fptr) {
+        fptr.ready(context.runtime, context.getThread(), SelectionKey.OP_READ, -1);
     }
 
     protected final ByteList doReadNonblock(ThreadContext context, final ByteBuffer buffer, boolean exception) {
@@ -801,14 +852,16 @@ public class RubyBasicSocket extends RubyIO {
                 selectable.configureBlocking(false);
 
                 try {
-                    return doRead(context, buffer);
+                    int read = readChannel(context, buffer);
+                    if (read < 0) return NONBLOCK_EOF;
+                    return read == 0 ? null : new ByteList(buffer.array(), 0, buffer.position(), false);
                 }
                 finally {
                     selectable.configureBlocking(oldBlocking);
                 }
             } catch (Exception e) {
-                if (exception) throwErrorFromException(context.runtime, e);
-                return null;
+                throwErrorFromException(context.runtime, e);
+                return null; // not reached
             }
         }
     }
@@ -962,6 +1015,7 @@ public class RubyBasicSocket extends RubyIO {
         MakeOpenFile();
 
         openFile.setFD(fd);
+        openFile.setBlocking(getRuntime(), false);
         openFile.setMode(OpenFile.READWRITE | OpenFile.SYNC | OpenFile.DUPLEX);
 
         // see rsock_init_sock in MRI; sockets are initialized to binary

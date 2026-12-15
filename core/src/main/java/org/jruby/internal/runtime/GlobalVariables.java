@@ -33,6 +33,8 @@
 package org.jruby.internal.runtime;
 
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -140,21 +142,21 @@ public class GlobalVariables {
         assert name != null;
         assert name.startsWith("$");
 
-        if (isDefined(name)) {
-            GlobalVariable variable = globalVariables.get(name);
-            return variable.removeTrace(command);
-        }
-        return false;
+        GlobalVariable variable = globalVariables.get(name);
+        return variable != null && variable.removeTrace(command);
     }
 
-    public void untraceVar(String name) {
+    /**
+     * Removes all traces of the global variable.
+     *
+     * @return the removed commands, the most recently added first
+     */
+    public List<IRubyObject> untraceVar(String name) {
         assert name != null;
         assert name.startsWith("$");
 
-        if (isDefined(name)) {
-            GlobalVariable variable = globalVariables.get(name);
-            variable.removeTraces();
-        }
+        GlobalVariable variable = globalVariables.get(name);
+        return variable == null ? Collections.emptyList() : variable.removeTraces();
     }
 
     public Set<String> getNames() {

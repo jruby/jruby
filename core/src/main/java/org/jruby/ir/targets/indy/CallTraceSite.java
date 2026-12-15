@@ -32,7 +32,7 @@ public class CallTraceSite extends MutableCallSite {
         super(methodType);
 
         this.event = RubyEvent.fromName(event);
-        this.name = name;
+        this.name = name.isEmpty() ? null : name; // JVMVisitor passes "" for code outside a method
         this.file = file;
         this.line = line;
     }
@@ -66,7 +66,7 @@ public class CallTraceSite extends MutableCallSite {
         // bind to dynamic invoker from runtime
         setTarget(Binder.from(type()).append(arrayOf(RubyEvent.class, String.class, String.class, int.class), event, name, file, line).invoke(context.traceEvents.getBCallBReturnSite().dynamicInvoker()));
 
-        IRRuntimeHelpers.callTrace(context, selfBlock.getFrameClass(), event, name, file, line);
+        IRRuntimeHelpers.callTrace(context, selfBlock, event, name, file, line);
     }
 
     public void traceBootstrap(ThreadContext context, IRubyObject clazz, IRubyObject value) {

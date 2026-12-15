@@ -25,7 +25,7 @@ default_gems = [
   ['bundler', '4.0.23'],
   # Currently using a stub gem for JRuby until we can incorporate our code.
   # https://github.com/ruby/date/issues/48
-  ['date', '3.5.1'],
+  ['date', '3.6.0'],
   ['delegate', '0.7.0'],
   ['did_you_mean', '2.0.0'],
   ['digest', '3.3.0'],
@@ -47,10 +47,10 @@ default_gems = [
   # https://github.com/ruby/io-nonblock/issues/4
   # ['io-nonblock', '0.3.2'],
   ['io-wait', '1.0.0'],
-  ['ipaddr', '1.3.0'],
+  ['ipaddr', '1.3.1'],
   ['jar-dependencies', '0.6.2'],
   ['jruby-readline', '1.3.7'],
-  ['jruby-openssl', '0.19.5'],
+  ['jruby-openssl', '0.19.6'],
   ['json', '2.21.2'],
   ['net-http', '0.10.0'],
   ['net-protocol', '0.4.0'],
@@ -69,7 +69,7 @@ default_gems = [
   ['resolv', '0.8.1'],
   ['ruby2_keywords', '0.0.5'],
   ['securerandom', '0.4.1'],
-  ['shellwords', '0.2.2'],
+  ['shellwords', '0.3.0'],
   ['singleton', '0.3.0'],
   ['stringio', '3.2.0'],
   ['strscan', '3.1.8'],
@@ -101,7 +101,7 @@ bundled_gems = [
   ['benchmark', '0.5.0'],
   # Extension still lives in JRuby. See https://github.com/ruby/bigdecimal/issues/268
   ['bigdecimal', '4.1.3'],
-  ['csv', '3.3.6'],
+  ['csv', '3.3.7'],
   # Newer versions require deep control over CRuby internals, needs work to support JRuby.
   # ['debug', '1.11.1'],
   ['debug', '0.2.1'],
@@ -112,14 +112,12 @@ bundled_gems = [
   ['matrix', '0.4.3'],
   ['minitest', '5.27.0'],
   ['mutex_m', '0.3.0'],
-  ['net-ftp', '0.3.9'],
   ['net-imap', '0.6.8'],
-  ['net-pop', '0.1.2'],
   ['net-smtp', '0.5.2'],
   ['nkf', '0.3.0'],
   ['observer', '0.1.2'],
   ['ostruct', '0.6.3'],
-  ['power_assert', '3.0.1'],
+  ['power_assert', '3.1.0'],
   ['prime', '0.1.4'],
   ['pstore', '0.3.0'],
   ['racc', '1.8.1'],
@@ -142,7 +140,7 @@ bundled_gems = [
   ['rinda', '0.2.0'],
   ['rss', '0.3.3'],
   ['syslog', '0.4.0'],
-  ['test-unit', '3.7.8']
+  ['test-unit', '3.7.9']
   # Depends on many CRuby internals
   # ['typeprof', '0.31.1'],
 ]

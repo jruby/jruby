@@ -183,6 +183,32 @@ describe "Module#refine" do
     result.should == '[{"1": 2}, {"3": 4}]'
   end
 
+  it "makes available refinements of existing methods from the same module defined after the refine block" do
+    refinement = Module.new do
+      refine Array do
+        def first_upcase
+          first.upcase
+        end
+      end
+
+      refine String do
+        def upcase
+          "refined"
+        end
+      end
+    end
+
+    result = nil
+
+    Module.new do
+      using refinement
+
+      result = ["a"].first_upcase
+    end
+
+    result.should == "refined"
+  end
+
   it "does not make available methods from another refinement module" do
     refinery_integer = Module.new do
       refine Integer do

@@ -1,5 +1,4 @@
 fails:Dir.glob handles **/ with base keyword argument
-
 windows:Dir.glob matches regexp special ]
 windows:Dir.glob recursively matches any nondot subdirectories with '**/'
 windows:Dir.glob recursively matches any subdirectories except './' or '../' with '**/' from the current directory and option File::FNM_DOTMATCH

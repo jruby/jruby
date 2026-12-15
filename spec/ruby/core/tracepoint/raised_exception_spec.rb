@@ -18,6 +18,10 @@ describe 'TracePoint#raised_exception' do
     end
   end
 
+  it 'does not crash when an exception is raised into the main thread at exit' do
+    ruby_exe(fixture(__FILE__, "raise_into_main_at_exit.rb"), args: "2>&1").should == "done\n"
+  end
+
   it 'returns value from exception rescued on the :rescue event' do
     raised_exception, error_result = nil
     trace = TracePoint.new(:rescue) { |tp|

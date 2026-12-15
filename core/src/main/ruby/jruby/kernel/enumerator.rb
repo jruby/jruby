@@ -523,14 +523,21 @@ class Enumerator::Product < Enumerator
   end
   private :__execute
 
+  # MRI: enum_product_total_size, which returns 0 if any size is 0 before looking at nil or infinite sizes
   def size
     total_size = 1
     @__enums.each do |enum|
-      return nil unless enum.respond_to?(:size)
-      size = enum.size
-      return size if size == 0 || size == nil || size == Float::INFINITY || size == -Float::INFINITY
-      return nil unless size.kind_of?(Integer)
-      total_size *= size
+      size = enum.respond_to?(:size) ? enum.size : nil
+      return size if Integer === size && size == 0
+      # keep the first nil, infinite or non-Integer size, but keep looking for a 0
+      next unless Integer === total_size
+      if size.nil? || (Float === size && size.infinite?)
+        total_size = size
+      elsif Integer === size
+        total_size *= size
+      else
+        total_size = nil
+      end
     end
     total_size
   end

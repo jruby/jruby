@@ -65,6 +65,17 @@ describe "Thread#backtrace" do
     locations1[2..4].map(&:to_s).should == locations2.map(&:to_s)
   end
 
+  it "accepts an object that responds to #begin, #end and #exclude_end?" do
+    range = mock("range")
+    range.should_receive(:begin).and_return(2)
+    range.should_receive(:end).and_return(4)
+    range.should_receive(:exclude_end?).and_return(false)
+
+    locations1 = Thread.current.backtrace
+    locations2 = Thread.current.backtrace(range)
+    locations1[2..4].map(&:to_s).should == locations2.map(&:to_s)
+  end
+
   it "can be called with a range whose end is negative" do
     Thread.current.backtrace(2..-1).should == Thread.current.backtrace[2..-1]
     Thread.current.backtrace(2..-2).should == Thread.current.backtrace[2..-2]

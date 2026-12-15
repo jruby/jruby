@@ -1122,6 +1122,18 @@ modes.each do |mode|
       end
     end
 
+    it "rejects a block for a &nil parameter" do
+      run(<<~RUBY) { |result| expect(result).to eq [1, ArgumentError, 2, ArgumentError, 3, ArgumentError] }
+        def noblock_m(a, &nil) = a
+        pr = proc { |a, &nil| a }
+        self.class.send(:define_method, :noblock_dm) { |a, &nil| a }
+        given = begin; noblock_m(1) {}; rescue => e; e.class; end
+        pr_given = begin; pr.call(2) {}; rescue => e; e.class; end
+        dm_given = begin; noblock_dm(3) {}; rescue => e; e.class; end
+        [noblock_m(1), given, pr.call(2), pr_given, noblock_dm(3), dm_given]
+      RUBY
+    end
+
     it "properly spreads incoming array when block args contain multiple variables" do
       # block arg spreading cases
       run("def foo; a = [1]; yield a; end; foo {|a| a}") {|result| expect(result).to eq([1]) }
@@ -1802,6 +1814,14 @@ modes.each do |mode|
     # See jruby/jruby#7246, test must loop twice to hit optimized dispatch
     it "dispatches to Java using a block to implement an interface" do
       run('ary = []; 2.times { java.util.ArrayList.new([1]).forEach { |e| ary << e } }; ary') {|ary| ary.should == [1, 1]}
+    end
+
+    # See jruby/jruby#10175, test must loop to hit optimized dispatch
+    it "converts a ByteList returned from Java to a String with the same bytes" do
+      run('bl = "äöü".to_java("org.jruby.util.ByteList"); 3.times.map { bl.shallowDup }') do |strs|
+        expect(strs).to eq(["äöü"] * 3)
+        expect(strs.map(&:bytesize)).to eq([6, 6, 6])
+      end
     end
 
     it "calls struct field methods" do

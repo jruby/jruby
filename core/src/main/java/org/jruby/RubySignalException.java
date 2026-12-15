@@ -86,6 +86,12 @@ public class RubySignalException extends RubyException {
 
             sig = argc > 1 ? args[1] : newString(context, RubySignal.signmWithPrefix(RubySignal.signo2signm(_signo)));
         } else {
+            // MRI: signm2signo converts a name that is not a Symbol or a String with to_str
+            if (!(sig instanceof RubySymbol) && !(sig instanceof RubyString)) {
+                IRubyObject str = sig.checkStringType();
+                if (str.isNil()) throw argumentError(context, "bad signal type " + sig.getMetaClass().getRealClass().getName(context));
+                sig = str;
+            }
             String signm = sig.toString();
             _signo = RubySignal.signm2signo(RubySignal.signmWithoutPrefix(signm));
 

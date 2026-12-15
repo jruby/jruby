@@ -6,6 +6,7 @@ import org.jruby.EvalType;
 import org.jruby.ParseResult;
 import org.jruby.RubyInstanceConfig;
 import org.jruby.RubySymbol;
+import org.jruby.anno.CRuby;
 import org.jruby.ast.IterNode;
 import org.jruby.ast.StrNode;
 import org.jruby.ext.coverage.BranchTarget;
@@ -917,6 +918,15 @@ public abstract class IRBuilder<U, V, W, X, Y, Z> {
         addInstr(new LabelInstr(elseLabel));
         elseBlock.run();
         addInstr(new LabelInstr(endLabel));
+    }
+
+    // A &nil parameter: raise if a block was given.
+    @CRuby(value = "setup_parameters_complex", file = "vm_args.c", note = "accepts_no_block check")
+    protected void buildNoBlockCheck() {
+        Variable block = addResultInstr(new LoadImplicitClosureInstr(temp()));
+        Variable given = addResultInstr(new BlockGivenInstr(temp(), block));
+
+        if_not(given, fals(), () -> addRaiseError("ArgumentError", "no block accepted"));
     }
 
     protected void if_not(Operand testVariable, Operand testValue, VoidCodeBlock ifBlock) {
@@ -3448,8 +3458,9 @@ public abstract class IRBuilder<U, V, W, X, Y, Z> {
     protected void determineIfWeNeedLineNumber(int line, boolean isNewline, boolean implicitNil, boolean def) {
         if (line != lastProcessedLineNum && !implicitNil) {
             LineInfo needsCoverage = isNewline ? LineInfo.Coverage : null;
-            // DefNode will set it's own line number as part of impl but if it is for coverage we emit as instr also.
-            if (needsCoverage != null && (!def || coverageMode != 0)) { // Do not emit multiple line number instrs for the same line
+            // DefNode will set its own line number as part of impl, but coverage and :line events (--debug) need the
+            // instr also.
+            if (needsCoverage != null && (!def || coverageMode != 0 || RubyInstanceConfig.FULL_TRACE_ENABLED)) {
                 needsLineNumInfo = needsCoverage;
             }
 

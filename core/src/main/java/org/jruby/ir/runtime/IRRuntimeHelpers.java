@@ -1259,6 +1259,8 @@ public class IRRuntimeHelpers {
         }
         hash.modify();
 
+        if (explicitKwarg.isNil()) return hash;
+
         RubyHash otherHash = explicitKwarg.convertToHash();
 
         // If all the kwargs are empty let's discard them
@@ -2652,8 +2654,10 @@ public class IRRuntimeHelpers {
         TraceEventManager traceEvents = context.traceEvents;
         if (traceEvents.hasEventHooks()) {
             RubyStackTraceElement backtraceElement = context.getSingleBacktrace();
-            String file = backtraceElement.getFileName();
-            int line = backtraceElement.getLineNumber();
+
+            // No Ruby frame on the stack (e.g. an interrupt delivered while the runtime joins threads at exit)
+            String file = backtraceElement == null ? "" : backtraceElement.getFileName();
+            int line = backtraceElement == null ? 0 : backtraceElement.getLineNumber();
 
             // FIXME: Try and statically generate END linenumber instead of hacking it.
             int linenumber = line == -1 ? context.getLine() : line;
@@ -2681,7 +2685,7 @@ public class IRRuntimeHelpers {
             // FIXME: Try and statically generate END linenumber instead of hacking it.
             int linenumber = line == -1 ? context.getLine() : line;
 
-            traceEvents.callEventHooks(context, event, filename, linenumber, name, selfBlock.getFrameClass(), value);
+            traceEvents.callEventHooks(context, event, filename, linenumber, name, traceClassFromBlock(selfBlock), value);
         }
     }
 
@@ -2690,7 +2694,16 @@ public class IRRuntimeHelpers {
         // FIXME: Try and statically generate END linenumber instead of hacking it.
         int linenumber = line == -1 ? context.getLine() : line;
 
-        context.traceEvents.callEventHooks(context, event, filename, linenumber, name, selfBlock.getFrameClass());
+        context.traceEvents.callEventHooks(context, event, filename, linenumber, name, traceClassFromBlock(selfBlock));
+    }
+
+    /**
+     * The class reported for a block's trace events: the class of the method the block runs in (or of the
+     * define_method method it is), or null for a block outside any method, such as one at the top level.
+     */
+    public static RubyModule traceClassFromBlock(Block block) {
+        Frame frame = block.getBinding().getFrame();
+        return frame.getName() == null ? null : frame.getKlazz();
     }
 
     public static void warnSetConstInRefinement(ThreadContext context, IRubyObject self) {

@@ -865,7 +865,7 @@ public class Queue extends RubyObject implements DataType {
                     return queue.takeInternal(context);
                 } catch (InterruptedException ie) {
                     // only thread event can interrupt us
-                    context.blockingThreadPoll();
+                    ThreadContext.blockingThreadPoll(context);
                 }
             }
         }
@@ -900,7 +900,7 @@ public class Queue extends RubyObject implements DataType {
                     IRubyObject result = queue.pollInternal(remaining, TimeUnit.NANOSECONDS);
                     return Helpers.nullToNil(result, context.nil);
                 } catch (InterruptedException ie) {
-                    context.blockingThreadPoll();
+                    ThreadContext.blockingThreadPoll(context);
                 }
             }
         }

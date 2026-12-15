@@ -132,6 +132,7 @@ import org.jruby.util.ByteList;
 import org.jruby.util.ClassProvider;
 import org.jruby.util.IdUtil;
 import org.jruby.util.StringSupport;
+import org.jruby.util.TypeConverter;
 import org.jruby.util.cli.Options;
 import org.jruby.util.io.RubyInputStream;
 import org.jruby.util.io.RubyOutputStream;
@@ -1223,12 +1224,8 @@ public class RubyModule extends RubyObject {
     private static void usingRefinement(ThreadContext context, RubyModule cref, RubyModule klass, RubyModule module) {
         RubyModule iclass, c, superclass = klass;
 
-        RefinementStore crefRefinementStore = cref.getRefinementStoreForWrite();
-        if (cref.get(SHARED_MODULE)) {
-            crefRefinementStore.refinements = newRefinementsMap(crefRefinementStore.refinements);
-            cref.set(SHARED_MODULE, false);
-        }
-        if ((c = crefRefinementStore.refinements.get(klass)) != null) {
+        Map<RubyModule, RubyModule> crefRefinements = cref.getRefinementsForWrite();
+        if ((c = crefRefinements.get(klass)) != null) {
             superclass = c;
             while (c != null && c instanceof IncludedModule) {
                 if (c.getOrigin() == module) {
@@ -1256,7 +1253,7 @@ public class RubyModule extends RubyObject {
             module = module.getSuperClass();
         }
 
-        crefRefinementStore.refinements.put(klass, iclass);
+        crefRefinements.put(klass, iclass);
     }
 
     public static Map<RubyModule, RubyModule> newRefinementsMap(Map<RubyModule, RubyModule> refinements) {
@@ -2910,9 +2907,9 @@ public class RubyModule extends RubyObject {
 
     @CRuby(value = "set_method_visibility", file = "vm_method.c")
     public void setMethodVisibility(ThreadContext context, IRubyObject[] methods, Visibility visibility) {
-        if (methods.length == 1 && methods[0] instanceof RubyArray) {
-            setMethodVisibility(context, ((RubyArray<?>) methods[0]).toJavaArray(context), visibility);
-            return;
+        // MRI converts a single argument with rb_check_array_type and uses its elements as the names
+        if (methods.length == 1 && TypeConverter.checkArrayType(context, methods[0]) instanceof RubyArray<?> names) {
+            methods = names.toJavaArray(context);
         }
 
         for (IRubyObject method : methods) {
@@ -7034,9 +7031,24 @@ public class RubyModule extends RubyObject {
         return refinementStore.refinements;
     }
 
+    // Refinements shared with another scope are copied before they change
+    @CRuby(value = "rb_using_refinement", file = "eval.c", note = "copy shared refinements")
     public Map<RubyModule, RubyModule> getRefinementsForWrite() {
         RefinementStore refinementStore = this.getRefinementStoreForWrite();
+        if (get(SHARED_MODULE)) {
+            refinementStore.refinements = newRefinementsMap(refinementStore.refinements);
+            set(SHARED_MODULE, false);
+        }
         return refinementStore.refinements;
+    }
+
+    // Both overlays see later changes to the map, like the refine block adding a refinement,
+    // until one of them changes it with getRefinementsForWrite
+    @CRuby(value = "vm_cref_new0", file = "vm.c", note = "share the previous cref's refinements")
+    public void shareRefinements(RubyModule overlay) {
+        overlay.set(SHARED_MODULE, true);
+        set(SHARED_MODULE, true);
+        getRefinementStoreForWrite().refinements = overlay.getRefinements();
     }
 
     public void setRefinements(Map<RubyModule, RubyModule> refinements) {

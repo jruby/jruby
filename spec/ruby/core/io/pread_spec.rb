@@ -147,4 +147,19 @@ describe "IO#pread" do
     -> { IOSpecs.closed_io.pread(1, 0, buffer) }.should.raise(IOError)
     buffer.should == "existing content"
   end
+
+  platform_is_not :windows do
+    it "does not modify the buffer if the system call fails" do
+      buffer = +"existing content"
+      -> { @file.pread(1, -1, buffer) }.should.raise(Errno::EINVAL)
+      buffer.should == "existing content"
+    end
+
+    it "raises Errno::ESPIPE for a pipe" do
+      IO.pipe do |r, w|
+        w.write("abc")
+        -> { r.pread(1, 0) }.should.raise(Errno::ESPIPE)
+      end
+    end
+  end
 end

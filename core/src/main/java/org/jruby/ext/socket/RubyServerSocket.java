@@ -125,7 +125,7 @@ public class RubyServerSocket extends RubySocket {
 
             if (!context.getThread().select(this, SelectionKey.OP_ACCEPT)) {
                 // we were woken up without being selected...poll for thread events and go back to sleep
-                context.pollThreadEvents();
+                ThreadContext.pollThreadEvents(context);
             }
         }
     }
@@ -214,6 +214,8 @@ public class RubyServerSocket extends RubySocket {
                     if (!ex) return asSymbol(context, "wait_readable");
                     throw runtime.newErrnoEAGAINReadableError("accept(2) would block");
                 }
+
+                socket.configureBlocking(false);
 
                 RubySocket rubySocket = new RubySocket(runtime, Access.getClass(context, "Socket"));
                 rubySocket.initFromServer(runtime, sock, socket);

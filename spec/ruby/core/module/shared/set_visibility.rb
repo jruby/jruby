@@ -38,6 +38,26 @@ describe :set_visibility, shared: true do
       end
     end
 
+    describe "object responding to #to_ary as a single argument" do
+      it "sets visibility of the method names it converts to" do
+        visibility = @method
+        old_visibility = [:protected, :private].find {|vis| vis != visibility }
+        names = mock("method names")
+        names.should_receive(:to_ary).and_return([:test1, :test2])
+
+        mod = Module.new {
+          send old_visibility
+          def test1() end
+          def test2() end
+          def test3() end
+          send visibility, names
+        }
+        mod.should send(:"have_#{visibility}_instance_method", :test1, false)
+        mod.should send(:"have_#{visibility}_instance_method", :test2, false)
+        mod.should send(:"have_#{old_visibility}_instance_method", :test3, false)
+      end
+    end
+
     it "does not clone method from the ancestor when setting to the same visibility in a child" do
       visibility = @method
       parent = Module.new {

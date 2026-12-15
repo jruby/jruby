@@ -48,7 +48,6 @@ import org.jruby.api.Create;
 import org.jruby.api.Error;
 import org.jruby.ast.util.ArgsUtil;
 import org.jruby.exceptions.RaiseException;
-import org.jruby.ir.runtime.IRBreakJump;
 import org.jruby.javasupport.JavaUtil;
 import org.jruby.runtime.Arity;
 import org.jruby.runtime.Block;
@@ -1520,36 +1519,19 @@ public class RubyHashLinkedBuckets extends RubyHash {
             RubyArray pairs = (RubyArray) flatten(context);
             RubyHash newKeys = Create.newHash(context);
             int length = pairs.size();
-            boolean aborted = false; // If break happens in blocks we stop transforming but still leave rest as-is.
+            // Like CRuby, a break in the block leaves the keys transformed so far and the rest as they are,
+            // and returns the break value.
             for (int i = 0; i < length; i += 2) {
                 IRubyObject oldKey = pairs.eltOk(i);
                 IRubyObject newKey;
 
-                if (aborted) {
-                    newKey = oldKey;
+                if (transformHash.isNil()) {
+                    newKey = block.yield(context, oldKey);
                 } else {
-                    if (transformHash.isNil()) {
-                        try {
-                            newKey = block.yield(context, oldKey);
-                        } catch (IRBreakJump e) {
-                            aborted = true;
-                            continue;
-                        }
-                    } else {
-                        newKey = ((RubyHashLinkedBuckets) transformHash).internalGet(oldKey);
+                    newKey = ((RubyHashLinkedBuckets) transformHash).internalGet(oldKey);
 
-                        if (newKey == null) {
-                            if (block.isGiven()) {
-                                try {
-                                    newKey = block.yield(context, oldKey);
-                                } catch (IRBreakJump e) {
-                                    aborted = true;
-                                    continue;
-                                }
-                            } else {
-                                newKey = oldKey;
-                            }
-                        }
+                    if (newKey == null) {
+                        newKey = block.isGiven() ? block.yield(context, oldKey) : oldKey;
                     }
                 }
 

@@ -321,9 +321,10 @@ public class RubyBigDecimal extends RubyNumeric implements SimpleHash {
         IRubyObject old = limit(context, recv);
 
         if (arg == context.nil) return old;
-        if (castAsFixnum(context, arg).getValue() < 0) throw argumentError(context, "argument must be positive");
+        int nf = toInt(context, arg);
+        if (nf < 0) throw argumentError(context, "argument must be positive");
 
-        ((RubyModule) recv).setInternalModuleVariable("vpPrecLimit", arg);
+        ((RubyModule) recv).setInternalModuleVariable("vpPrecLimit", asFixnum(context, nf));
 
         return old;
     }
@@ -367,7 +368,7 @@ public class RubyBigDecimal extends RubyNumeric implements SimpleHash {
 
         args = Arity.scanArgs(context, args, 1, 1);
 
-        long mode = castAsFixnum(context, args[0]).getValue();
+        long mode = toInt(context, args[0]);
         IRubyObject value = args[1];
 
         if ((mode & EXCEPTION_ALL) != 0) {
@@ -1295,7 +1296,7 @@ public class RubyBigDecimal extends RubyNumeric implements SimpleHash {
     }
 
     private static int getPositiveInt(ThreadContext context, IRubyObject arg) {
-        int value = castAsFixnum(context, arg).asInt(context);
+        int value = toInt(context, arg);
         if (value < 0) throw argumentError(context, "argument must be positive");
         return value;
     }
@@ -2329,7 +2330,12 @@ public class RubyBigDecimal extends RubyNumeric implements SimpleHash {
 
     @JRubyMethod
     public RubyString to_s(ThreadContext context, IRubyObject arg) {
-        return toStringImpl(context, arg == context.nil ? null : arg.toString());
+        if (arg == context.nil) return toStringImpl(context, null);
+        if (arg instanceof RubyString) return toStringImpl(context, arg.toString());
+
+        int m = toInt(context, arg);
+        if (m <= 0) throw argumentError(context, "argument must be positive");
+        return toStringImpl(context, Integer.toString(m));
     }
 
     private RubyString toStringImpl(ThreadContext context, String arg) {

@@ -82,6 +82,7 @@ public class ArgumentDescriptor {
             case anonkeyrest -> newString(context, "**");
             case anonreq, anonopt -> newString(context, "_");
             case nokey -> newString(context, "**nil");
+            case noblock -> newString(context, "&nil");
         };
 
         // not reached

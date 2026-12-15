@@ -24,6 +24,13 @@ describe "Integer#==" do
       obj.should_receive(:==).any_number_of_times.and_return(true)
       (2 == obj).should == true
     end
+
+    it "returns the result of 'other == self' as a boolean" do
+      obj = mock('not integer')
+      obj.should_receive(:==).exactly(2).times.and_return("woot", nil)
+      (1 == obj).should == true
+      (1 == obj).should == false
+    end
   end
 
   context "bignum" do

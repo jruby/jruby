@@ -16,9 +16,9 @@ public class NormalCheckpointCompiler implements CheckpointCompiler {
 
     public void checkpoint() {
         compiler.loadContext();
-        compiler.adapter.invokevirtual(
+        compiler.adapter.invokestatic(
                 p(ThreadContext.class),
                 "callThreadPoll",
-                sig(void.class));
+                sig(void.class, ThreadContext.class));
     }
 }

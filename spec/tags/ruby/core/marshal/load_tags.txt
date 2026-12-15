@@ -10,5 +10,3 @@ fails:Marshal.load when called with freeze: true returns frozen object extended 
 fails:Marshal.load when called on objects with custom _dump methods loads the String in multibyte encoding
 fails:Marshal.load for a Rational loads
 fails:Marshal.load for a Complex loads
-fails(Ruby 4.1: Regexp instances frozen, Feature #8948, fixed by https://github.com/jruby/jruby/pull/10128):Marshal.load for a Regexp raises FrozenError for an extended Regexp
-fails(Ruby 4.1: Regexp instances frozen, Feature #8948, fixed by https://github.com/jruby/jruby/pull/10128):Marshal.load for a Regexp raises FrozenError when regexp has instance variables

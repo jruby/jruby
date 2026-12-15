@@ -154,6 +154,13 @@ public class RubyFloat extends RubyNumeric implements Appendable, SimpleHash {
         throw typeError(context, "can't define singleton");
     }
 
+    // A Float can't have a singleton class, so instance_eval and instance_exec run under the dummy class, as they
+    // do for an Integer. Defining a method there still raises "can't define singleton" (#8638).
+    @Override
+    protected RubyModule getInstanceEvalClass(ThreadContext context) {
+        return context.runtime.getDummy();
+    }
+
     @Override
     public Class<?> getJavaClass() {
         return double.class;

@@ -4410,7 +4410,7 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
                 if (!excl && c == e) break;
                 c++;
                 if (excl && c == e) break;
-                context.pollThreadEvents();
+                ThreadContext.pollThreadEvents(context);
             }
             return this;
         } else if (isAscii && ASCII.isDigit(value.getUnsafeBytes()[value.getBegin()]) && ASCII.isDigit(end.value.getUnsafeBytes()[end.value.getBegin()])) {
@@ -4421,7 +4421,7 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
             while (s < send) {
                 if (!ASCII.isDigit(bytes[s] & 0xff)) return uptoCommonNoDigits(context, end, excl, block, asSymbol);
                 s++;
-                context.pollThreadEvents();
+                ThreadContext.pollThreadEvents(context);
             }
             s = end.value.getBegin();
             send = s + end.value.getRealSize();
@@ -4430,7 +4430,7 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
             while (s < send) {
                 if (!ASCII.isDigit(bytes[s] & 0xff)) return uptoCommonNoDigits(context, end, excl, block, asSymbol);
                 s++;
-                context.pollThreadEvents();
+                ThreadContext.pollThreadEvents(context);
             }
 
             IRubyObject b = stringToInum(10);
@@ -4450,7 +4450,7 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
                     RubyString str = RubyString.newStringNoCopy(context.runtime, to, USASCIIEncoding.INSTANCE, CR_7BIT);
                     block.yield(context, asSymbol ? asSymbol(context, str.toString()) : str);
                     bl++;
-                    context.pollThreadEvents();
+                    ThreadContext.pollThreadEvents(context);
                 }
             } else {
                 StringSites sites = sites(context);
@@ -4463,7 +4463,7 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
                     RubyString str = RubyString.newStringNoCopy(context.runtime, to, USASCIIEncoding.INSTANCE, CR_7BIT);
                     block.yield(context, asSymbol ? asSymbol(context, str.toString()) : str);
                     b = sites.succ.call(context, b, b);
-                    context.pollThreadEvents();
+                    ThreadContext.pollThreadEvents(context);
                 }
             }
             return this;
@@ -4488,7 +4488,7 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
             current = next.convertToString();
             if (excl && current.op_equal(context, end).isTrue()) break;
             if (current.getByteList().length() > end.getByteList().length() || current.getByteList().isEmpty()) break;
-            context.pollThreadEvents();
+            ThreadContext.pollThreadEvents(context);
         }
         return this;
     }
@@ -4515,7 +4515,7 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
                     current = RubyString.newStringNoCopy(context.runtime, to, USASCIIEncoding.INSTANCE, CR_7BIT);
                     block.yield(context, current);
                     bl++;
-                    context.pollThreadEvents();
+                    ThreadContext.pollThreadEvents(context);
                 }
 
                 argsArr.eltSetOk(1, asFixnum(context, bl));
@@ -4531,7 +4531,7 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
             if (next == null) break;
             current = next.convertToString();
             if (current.getByteList().isEmpty()) break;
-            context.pollThreadEvents();
+            ThreadContext.pollThreadEvents(context);
         }
 
         return this;
@@ -4582,15 +4582,24 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
     @CRuby(value = "rb_str_bit_get", file = "string.c", note = "one argument")
     @JRubyMethod(name = "bit_get", keywords = true)
     public IRubyObject bit_get(ThreadContext context, IRubyObject offset) {
-        if (takeKeywords(context)) throw argumentError(context, 0, 1);
+        if (takeKeywords(context)) throw argumentError(context, 0, 1, 2);
+        if (offset instanceof RubyRange) return StringBits.bitGetRegion(context, this, offset, null, null);
         return bitGetResult(context, StringBits.bitGet(context, this, offset, null));
     }
 
     @CRuby(value = "rb_str_bit_get", file = "string.c", note = "two arguments")
     @JRubyMethod(name = "bit_get", keywords = true)
-    public IRubyObject bit_get(ThreadContext context, IRubyObject offset, IRubyObject opts) {
-        if (!takeKeywords(context)) throw argumentError(context, 2, 1);
-        return bitGetResult(context, StringBits.bitGet(context, this, offset, opts));
+    public IRubyObject bit_get(ThreadContext context, IRubyObject offset, IRubyObject arg) {
+        if (!takeKeywords(context)) return StringBits.bitGetRegion(context, this, offset, arg, null);
+        if (offset instanceof RubyRange) return StringBits.bitGetRegion(context, this, offset, null, arg);
+        return bitGetResult(context, StringBits.bitGet(context, this, offset, arg));
+    }
+
+    @CRuby(value = "rb_str_bit_get", file = "string.c", note = "three arguments")
+    @JRubyMethod(name = "bit_get", keywords = true)
+    public IRubyObject bit_get(ThreadContext context, IRubyObject offset, IRubyObject length, IRubyObject opts) {
+        if (!takeKeywords(context)) throw argumentError(context, 3, 1, 2);
+        return StringBits.bitGetRegion(context, this, offset, length, opts);
     }
 
     private static IRubyObject bitGetResult(ThreadContext context, int bit) {
@@ -4688,6 +4697,18 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
         return StringBits.mutate(context, this, target, length, opts, mutation);
     }
 
+    @CRuby(value = "rb_str_bit_put", file = "string.c", note = "argument count and keywords")
+    @JRubyMethod(name = "bit_put", required = 2, optional = 2, checkArity = false, keywords = true)
+    public IRubyObject bit_put(ThreadContext context, IRubyObject[] args) {
+        IRubyObject opts = takeKeywords(context) ? args[args.length - 1] : null;
+        int positional = opts == null ? args.length : args.length - 1;
+        Arity.checkArgumentCount(context, positional, 2, 3);
+
+        IRubyObject length = positional == 3 ? args[1] : null;
+        IRubyObject value = args[positional - 1];
+        return StringBits.bitPut(context, this, args[0], length, value, opts);
+    }
+
     @CRuby(value = "rb_str_bit_count", file = "string.c", note = "no arguments")
     @JRubyMethod(name = "bit_count", keywords = true)
     public IRubyObject bit_count(ThreadContext context) {
@@ -4718,6 +4739,19 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
     public IRubyObject bit_count(ThreadContext context, IRubyObject offset, IRubyObject length, IRubyObject opts) {
         if (!takeKeywords(context)) throw argumentError(context, 3, 0, 2);
         return asFixnum(context, StringBits.bitCount(context, this, offset, length, opts));
+    }
+
+    @CRuby(value = "rb_str_bit_index", file = "string.c", note = "argument count and keywords")
+    @JRubyMethod(name = "bit_index", required = 1, optional = 3, checkArity = false, keywords = true)
+    public IRubyObject bit_index(ThreadContext context, IRubyObject[] args) {
+        IRubyObject opts = takeKeywords(context) ? args[args.length - 1] : null;
+        int positional = opts == null ? args.length : args.length - 1;
+        Arity.checkArgumentCount(context, positional, 1, 3);
+
+        IRubyObject first = positional > 1 ? args[1] : null;
+        IRubyObject length = positional > 2 ? args[2] : null;
+        long index = StringBits.bitIndex(context, this, args[0], first, length, opts);
+        return index < 0 ? context.nil : asFixnum(context, index);
     }
 
     @JRubyMethod(name = "bitwise_not")
@@ -5313,6 +5347,13 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
         }
 
         return super.singletonClass(context);
+    }
+
+    // A deduplicated String can't have a singleton class, so instance_eval and instance_exec run under the dummy
+    // class, as they do for an Integer. Defining a method there still raises "can't define singleton" (#8638).
+    @Override
+    protected RubyModule getInstanceEvalClass(ThreadContext context) {
+        return this instanceof FString ? context.runtime.getDummy() : super.getInstanceEvalClass(context);
     }
 
     // MRI: get_pat_quoted (scan error checking portion)

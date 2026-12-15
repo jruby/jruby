@@ -2701,8 +2701,9 @@ public class JVMVisitor extends IRVisitor {
     public void TraceInstr(TraceInstr traceInstr) {
         jvmMethod().loadContext();
 
+        // bootstrap arguments can't be null; CallTraceSite reads "" back as no name
         String name = traceInstr.getName();
-        if (name == null) name = "null";
+        if (name == null) name = "";
 
         switch (traceInstr.getEvent()) {
             case RETURN:

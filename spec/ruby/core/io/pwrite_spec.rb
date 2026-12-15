@@ -70,4 +70,12 @@ describe "IO#pwrite" do
       @file.pwrite("foo", Object.new)
     }.should.raise(TypeError, "no implicit conversion of Object into Integer")
   end
+
+  platform_is_not :windows do
+    it "raises Errno::ESPIPE for a pipe" do
+      IO.pipe do |r, w|
+        -> { w.pwrite("abc", 0) }.should.raise(Errno::ESPIPE)
+      end
+    end
+  end
 end

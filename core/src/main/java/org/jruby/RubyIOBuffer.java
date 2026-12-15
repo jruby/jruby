@@ -56,6 +56,13 @@ public class RubyIOBuffer extends RubyObject {
     // that's larger.
     private static final int PLATFORM_AGNOSTIC_DEFAULT_SIZE = 64 * 1024;
 
+    /**
+     * The IO::Buffer interface version. Version 3 made reads and writes take (offset, length) and do one IO operation
+     * per call.
+     */
+    @JRubyConstant
+    public static final int VERSION = 3;
+
     /** The operating system page size. Used for efficient page-aligned memory allocations. */
     @JRubyConstant
     public static final int PAGE_SIZE = pageSize();
@@ -715,21 +722,16 @@ public class RubyIOBuffer extends RubyObject {
 
     @JRubyMethod(name = "slice")
     public IRubyObject slice(ThreadContext context, IRubyObject _offset) {
-        int offset = toInt(context, _offset);
-        if (offset < 0) throw argumentError(context, "Offset can't be negative!");
+        int offset = extractOptionalOffset(context, _offset);
 
         return slice(context, offset, defaultLength(context, offset));
     }
 
     @JRubyMethod(name = "slice")
     public IRubyObject slice(ThreadContext context, IRubyObject _offset, IRubyObject _length) {
-        int offset = toInt(context, _offset);
-        if (offset < 0) throw argumentError(context, "Offset can't be negative!");
+        int offset = extractOptionalOffset(context, _offset);
 
-        int length = toInt(context, _length);
-        if (length < 0) throw argumentError(context, "Length can't be negative!");
-
-        return slice(context, offset, length);
+        return slice(context, offset, extractLength(context, _length, offset));
     }
 
     @CRuby(value = "rb_io_buffer_slice", file = "io_buffer.c")
@@ -750,13 +752,17 @@ public class RubyIOBuffer extends RubyObject {
 
     @CRuby(value = "io_buffer_validate_range", file = "io_buffer.c")
     private void validateRange(ThreadContext context, int offset, int length) {
-        if (offset + length > size) throw argumentError(context, "Specified offset+length is bigger than the buffer size!");
+        if ((long) offset + length > size) {
+            throw argumentError(context, "Specified offset+length is bigger than the buffer size!");
+        }
     }
 
     // MRI: range checks in io_buffer_memmove
     private void validateCopyRange(ThreadContext context, int offset, int sourceOffset, int sourceSize, int length) {
         validateRange(context, offset, length);
-        if (sourceOffset + length > sourceSize) throw argumentError(context, "The computed source range exceeds the size of the source buffer!");
+        if ((long) sourceOffset + length > sourceSize) {
+            throw argumentError(context, "The computed source range exceeds the size of the source buffer!");
+        }
     }
 
     @JRubyMethod(name = "<=>")
@@ -1518,28 +1524,17 @@ public class RubyIOBuffer extends RubyObject {
 
     @JRubyMethod(name = "copy")
     public IRubyObject copy(ThreadContext context, IRubyObject source) {
-        RubyIOBuffer sourceBuffer = (RubyIOBuffer) source;
-
-        return copy(context, sourceBuffer, 0, sourceBuffer.size, 0);
+        return copyFrom(context, castToBuffer(context, source), null, null, null);
     }
 
     @JRubyMethod(name = "copy")
     public IRubyObject copy(ThreadContext context, IRubyObject source, IRubyObject _offset) {
-        RubyIOBuffer sourceBuffer = (RubyIOBuffer) source;
-
-        int offset = toInt(context, _offset);
-
-        return copy(context, sourceBuffer, offset, sourceBuffer.size, 0);
+        return copyFrom(context, castToBuffer(context, source), _offset, null, null);
     }
 
     @JRubyMethod(name = "copy")
     public IRubyObject copy(ThreadContext context, IRubyObject source, IRubyObject _offset, IRubyObject _length) {
-        RubyIOBuffer sourceBuffer = (RubyIOBuffer) source;
-
-        int offset = toInt(context, _offset);
-        int length = toInt(context, _length);
-
-        return copy(context, sourceBuffer, offset, length, 0);
+        return copyFrom(context, castToBuffer(context, source), _offset, _length, null);
     }
 
     @JRubyMethod(name = "copy", required = 1, optional = 3, checkArity = false)
@@ -1561,36 +1556,50 @@ public class RubyIOBuffer extends RubyObject {
     }
 
     public IRubyObject copy(ThreadContext context, IRubyObject source, IRubyObject _offset, IRubyObject _length, IRubyObject _sourceOffset) {
-        RubyIOBuffer sourceBuffer = (RubyIOBuffer) source;
-
-        int offset = toInt(context, _offset);
-        int length = toInt(context, _length);
-        int sourceOffset = toInt(context, _sourceOffset);
-
-        return copy(context, sourceBuffer, offset, length, sourceOffset);
+        return copyFrom(context, castToBuffer(context, source), _offset, _length, _sourceOffset);
     }
 
     public IRubyObject copy(ThreadContext context, RubyIOBuffer source, int offset, int length, int sourceOffset) {
-        if (sourceOffset > source.size) {
-            throw argumentError(context, "The given source offset is bigger than the source itself!");
-        }
+        return copyFrom(context, source, asFixnum(context, offset), asFixnum(context, length), asFixnum(context, sourceOffset));
+    }
 
-        ByteBuffer sourceBuffer = source.getBufferForReading(context);
+    public IRubyObject copy(ThreadContext context, RubyString source, int offset, int length, int sourceOffset) {
+        return setString(context, source, asFixnum(context, offset), asFixnum(context, length), asFixnum(context, sourceOffset));
+    }
 
-        bufferCopy(context, offset, sourceBuffer, sourceOffset, source.size, length);
+    // Arguments that were not given are null.
+    @CRuby(value = "io_buffer_copy", file = "io_buffer.c", note = "argument extraction, without locking the source")
+    private IRubyObject copyFrom(ThreadContext context, RubyIOBuffer source, IRubyObject _offset, IRubyObject _length,
+                                 IRubyObject _sourceOffset) {
+        int sourceSize = source.size;
+        int offset = _offset == null ? 0 : extractOffset(context, _offset);
+        int sourceOffset = extractSourceOffset(context, _sourceOffset, sourceSize);
+        int length = extractCopyLength(context, _length, sourceSize, sourceOffset);
+
+        bufferCopy(context, offset, source.getBufferForReading(context), sourceOffset, sourceSize, length);
 
         return asFixnum(context, length);
     }
 
-    @CRuby(value = "io_buffer_copy_from", file = "io_buffer.c")
-    public IRubyObject copy(ThreadContext context, RubyString source, int offset, int length, int sourceOffset) {
-        if (sourceOffset > source.size()) {
+    @CRuby(value = "io_buffer_extract_copy_arguments", file = "io_buffer.c", note = "source offset")
+    private static int extractSourceOffset(ThreadContext context, IRubyObject _sourceOffset, int sourceSize) {
+        if (_sourceOffset == null) return 0;
+
+        int sourceOffset = extractOffset(context, _sourceOffset);
+
+        if (sourceOffset > sourceSize) {
             throw argumentError(context, "The given source offset is bigger than the source itself!");
         }
 
-        bufferCopy(context, offset, source.getByteList(), sourceOffset, source.size(), length);
+        return sourceOffset;
+    }
 
-        return asFixnum(context, length);
+    // A missing or nil length copies the rest of the source.
+    @CRuby(value = "io_buffer_extract_copy_arguments", file = "io_buffer.c", note = "length")
+    private static int extractCopyLength(ThreadContext context, IRubyObject _length, int sourceSize, int sourceOffset) {
+        if (_length == null || _length.isNil()) return sourceSize - sourceOffset;
+
+        return extractCount(context, _length, "Length can't be negative!");
     }
 
     @CRuby(value = "io_buffer_memmove", file = "io_buffer.c")
@@ -1615,14 +1624,14 @@ public class RubyIOBuffer extends RubyObject {
 
     @JRubyMethod(name = "get_string")
     public IRubyObject get_string(ThreadContext context, IRubyObject _offset) {
-        int offset = extractOffset(context, _offset);
+        int offset = extractOptionalOffset(context, _offset);
 
-        return getString(context, offset, size, ASCIIEncoding.INSTANCE);
+        return getString(context, offset, defaultLength(context, offset), ASCIIEncoding.INSTANCE);
     }
 
     @JRubyMethod(name = "get_string")
     public IRubyObject get_string(ThreadContext context, IRubyObject _offset, IRubyObject _length) {
-        int offset = extractOffset(context, _offset);
+        int offset = extractOptionalOffset(context, _offset);
         int length = extractLength(context, _length, offset);
 
         return getString(context, offset, length, ASCIIEncoding.INSTANCE);
@@ -1630,7 +1639,7 @@ public class RubyIOBuffer extends RubyObject {
 
     @JRubyMethod(name = "get_string")
     public IRubyObject get_string(ThreadContext context, IRubyObject _offset, IRubyObject _length, IRubyObject _encoding) {
-        int offset = extractOffset(context, _offset);
+        int offset = extractOptionalOffset(context, _offset);
         int length = extractLength(context, _length, offset);
         Encoding encoding = encodingService(context).getEncodingFromObject(_encoding);
 
@@ -1650,31 +1659,17 @@ public class RubyIOBuffer extends RubyObject {
 
     @JRubyMethod(name = "set_string")
     public IRubyObject set_string(ThreadContext context, IRubyObject _string) {
-        checkFrozen();
-
-        RubyString string = _string.convertToString();
-
-        return copy(context, string, 0, string.size(), 0);
+        return setString(context, _string, null, null, null);
     }
 
     @JRubyMethod(name = "set_string")
     public IRubyObject set_string(ThreadContext context, IRubyObject _string, IRubyObject _offset) {
-        checkFrozen();
-
-        RubyString string = _string.convertToString();
-        int offset = extractOffset(context, _offset);
-
-        return copy(context, string, offset, string.size(), 0);
+        return setString(context, _string, _offset, null, null);
     }
 
     @JRubyMethod(name = "set_string")
     public IRubyObject set_string(ThreadContext context, IRubyObject _string, IRubyObject _offset, IRubyObject _length) {
-        RubyString string = _string.convertToString();
-        int offset = extractOffset(context, _offset);
-        // a nil length copies the rest of the string, not the rest of the buffer
-        int length = _length.isNil() ? string.size() : extractLength(context, _length, offset);
-
-        return copy(context, string, offset, length, 0);
+        return setString(context, _string, _offset, _length, null);
     }
 
     @JRubyMethod(name = "set_string", required = 1, optional = 3, checkArity = false)
@@ -1696,12 +1691,24 @@ public class RubyIOBuffer extends RubyObject {
     }
 
     public IRubyObject set_string(ThreadContext context, IRubyObject _string, IRubyObject _offset, IRubyObject _length, IRubyObject _stringOffset) {
-        RubyString string = _string.convertToString();
-        int offset = toInt(context, _offset);
-        int stringOffset = toInt(context, _stringOffset);
-        int length = _length.isNil() ? string.size() - stringOffset : toInt(context, _length);
+        return setString(context, _string, _offset, _length, _stringOffset);
+    }
 
-        return copy(context, string, offset, length, stringOffset);
+    // Arguments that were not given are null.
+    @CRuby(value = "io_buffer_set_string", file = "io_buffer.c")
+    private IRubyObject setString(ThreadContext context, IRubyObject _string, IRubyObject _offset, IRubyObject _length,
+                                  IRubyObject _stringOffset) {
+        checkFrozen();
+
+        RubyString string = _string.convertToString();
+        int sourceSize = string.size();
+        int offset = _offset == null ? 0 : extractOffset(context, _offset);
+        int sourceOffset = extractSourceOffset(context, _stringOffset, sourceSize);
+        int length = extractCopyLength(context, _length, sourceSize, sourceOffset);
+
+        bufferCopy(context, offset, string.getByteList(), sourceOffset, sourceSize, length);
+
+        return asFixnum(context, length);
     }
 
     @JRubyMethod(name = "&")
@@ -1876,213 +1883,139 @@ public class RubyIOBuffer extends RubyObject {
 
     @JRubyMethod(name = "read")
     public IRubyObject read(ThreadContext context, IRubyObject io) {
-        IRubyObject scheduler = context.getFiberCurrentThread().getSchedulerCurrent();
-
-        if (!scheduler.isNil()) {
-            IRubyObject result = FiberScheduler.ioRead(context, scheduler, io, this, asFixnum(context, size), asFixnum(context, 0));
-
-            if (result != null) return result;
-        }
-
-        return read(context, io, size, 0);
+        return read(context, io, 0, defaultLength(context, 0));
     }
 
     @JRubyMethod(name = "read")
-    public IRubyObject read(ThreadContext context, IRubyObject io, IRubyObject _length) {
-        if (_length.isNil()) return read(context, io);
+    public IRubyObject read(ThreadContext context, IRubyObject io, IRubyObject _offset) {
+        int offset = extractOptionalOffset(context, _offset);
 
-        IRubyObject scheduler = context.getFiberCurrentThread().getSchedulerCurrent();
-        int length = toInteger(context, _length).asInt(context);
-        if (length == 0) length = size;
-        RubyInteger lengthInteger = asFixnum(context, length);
-
-        if (!scheduler.isNil()) {
-            IRubyObject result = FiberScheduler.ioRead(context, scheduler, io, this, lengthInteger, RubyFixnum.zero(context.runtime));
-
-            if (result != null) return result;
-        }
-
-        return read(context, io, length, 0);
+        return read(context, io, offset, defaultLength(context, offset));
     }
 
     @JRubyMethod(name = "read")
-    public IRubyObject read(ThreadContext context, IRubyObject io, IRubyObject _length, IRubyObject _offset) {
-        IRubyObject scheduler = context.getFiberCurrentThread().getSchedulerCurrent();
-        RubyInteger offset = toInteger(context, _offset);
+    public IRubyObject read(ThreadContext context, IRubyObject io, IRubyObject _offset, IRubyObject _length) {
+        int offset = extractOptionalOffset(context, _offset);
 
-        int length;
-        if (_length.isNil()) {
-            length = size - offset.asInt(context);
-        } else {
-            length = toInteger(context, _length).asInt(context);
-            if (length == 0) length = size - offset.asInt(context);
-        }
-        RubyInteger lengthInteger = asFixnum(context, length);
-
-        if (!scheduler.isNil()) {
-            IRubyObject result = FiberScheduler.ioRead(context, scheduler, io, this, lengthInteger, offset);
-
-            if (result != null) {
-                return result;
-            }
-        }
-
-        return read(context, io, length, offset.asInt(context));
+        return read(context, io, offset, extractLength(context, _length, offset));
     }
 
-    public IRubyObject read(ThreadContext context, IRubyObject io, int length, int offset) {
+    @CRuby(value = "rb_io_buffer_read", file = "io_buffer.c")
+    public IRubyObject read(ThreadContext context, IRubyObject io, int offset, int length) {
+        RubyIO rubyIO = RubyIO.convertToIO(context, io);
+        getBufferForWriting(context);
         validateRange(context, offset, length);
 
-        ByteBuffer buffer = getBufferForWriting(context);
+        if (length == 0) return asFixnum(context, 0);
 
-        return readInternal(context, RubyIO.convertToIO(context, io), buffer, offset, length);
+        IRubyObject scheduler = context.getFiberCurrentThread().getSchedulerCurrent();
+        if (!scheduler.isNil()) {
+            IRubyObject result = FiberScheduler.ioRead(context, scheduler, rubyIO, this, offset, length);
+
+            if (result != null) return result;
+        }
+
+        // The scheduler's respond_to? check may have changed this buffer, so resolve it again.
+        ByteBuffer buffer = getBufferForWriting(context);
+        validateRange(context, offset, length);
+
+        return readInternal(context, rubyIO, buffer, offset, length);
     }
 
     /**
-     * Read from the given io into the given buffer base at the given offset and size limit. The buffer will be left
-     * with its position after the last byte read.
-     *
-     *
-     * @param context
-     * @param io
-     * @param base
-     * @param offset
-     * @param size
-     * @return
+     * Perform one read of at most size bytes from the given io into the given buffer base at the given offset.
      */
     @CRuby(value = "io_buffer_read_internal", file = "io_buffer.c")
     private static IRubyObject readInternal(ThreadContext context, RubyIO io, ByteBuffer base, int offset, int size) {
         OpenFile fptr = io.getOpenFileChecked();
         final boolean locked = fptr.lock();
         try {
-            base.position(offset);
-            base.limit(offset + size);
+            // Other threads may use the same memory, so move the position and limit of a private view.
+            base = base.duplicate().position(offset).limit(offset + size);
             int result = OpenFile.readInternal(context, fptr, fptr.fd(), base, offset, size);
             return FiberScheduler.result(context, result, fptr.errno());
         } finally {
-            base.clear();
             if (locked) fptr.unlock();
         }
     }
 
     @JRubyMethod(name = "pread")
     public IRubyObject pread(ThreadContext context, IRubyObject io, IRubyObject _from) {
-        IRubyObject scheduler = context.getFiberCurrentThread().getSchedulerCurrent();
-        RubyInteger fromInteger = toInteger(context, _from);
-        int offset = 0;
-        int length = defaultLength(context, offset);
-
-        if (!scheduler.isNil()) {
-            IRubyObject result = FiberScheduler.ioPRead(context, scheduler, io, this, fromInteger,
-                    asFixnum(context, length), asFixnum(context, 0));
-
-            if (result != null) return result;
-        }
-
-        int from = toInt(context, _from);
-
-        return pread(context, RubyIO.convertToIO(context, io), from, length, offset);
+        return pread(context, io, toLong(context, _from), 0, defaultLength(context, 0));
     }
 
     @JRubyMethod(name = "pread")
-    public IRubyObject pread(ThreadContext context, IRubyObject io, IRubyObject _from, IRubyObject _length) {
-        IRubyObject scheduler = context.getFiberCurrentThread().getSchedulerCurrent();
-        RubyInteger fromInteger = toInteger(context, _from);
-        int offset = 0;
-        int length = toInteger(context, _length).asInt(context);
-        if (length == 0) length = size;
-        RubyInteger lengthInteger = asFixnum(context, length);
+    public IRubyObject pread(ThreadContext context, IRubyObject io, IRubyObject _from, IRubyObject _offset) {
+        long from = toLong(context, _from);
+        int offset = extractOptionalOffset(context, _offset);
 
-        if (!scheduler.isNil()) {
-            IRubyObject result = FiberScheduler.ioPRead(context, scheduler, io, this, fromInteger, lengthInteger, asFixnum(context, 0));
-            if (result != null) return result;
-        }
-
-        int from = toInt(context, fromInteger);
-
-        return pread(context, RubyIO.convertToIO(context, io), from, length, offset);
+        return pread(context, io, from, offset, defaultLength(context, offset));
     }
 
     @JRubyMethod(name = "pread", required = 2, optional = 2, checkArity = false)
     public IRubyObject pread(ThreadContext context, IRubyObject[] args) {
-        Arity.checkArgumentCount(context, args, 2, 4);
-
-        switch (args.length) {
+        switch (Arity.checkArgumentCount(context, args, 2, 4)) {
             case 2:
                 return pread(context, args[0], args[1]);
             case 3:
                 return pread(context, args[0], args[1], args[2]);
-            case 4:
+            default:
                 return pread(context, args[0], args[1], args[2], args[3]);
         }
-
-        return context.nil;
     }
 
-    public IRubyObject pread(ThreadContext context, IRubyObject io, IRubyObject _from, IRubyObject _length, IRubyObject _offset) {
-        IRubyObject scheduler = context.getFiberCurrentThread().getSchedulerCurrent();
-        RubyInteger fromInteger = toInteger(context, _from);
-        RubyInteger offsetInteger = toInteger(context, _offset);
-        int offset = extractOffset(context, offsetInteger);
-        int length = toInteger(context, _length).asInt(context);
-        if (length == 0) length = size - offset;
-        RubyInteger lengthInteger = asFixnum(context, length);
+    public IRubyObject pread(ThreadContext context, IRubyObject io, IRubyObject _from, IRubyObject _offset, IRubyObject _length) {
+        long from = toLong(context, _from);
+        int offset = extractOptionalOffset(context, _offset);
 
+        return pread(context, io, from, offset, extractLength(context, _length, offset));
+    }
+
+    @CRuby(value = "rb_io_buffer_pread", file = "io_buffer.c")
+    public IRubyObject pread(ThreadContext context, IRubyObject io, long from, int offset, int length) {
+        RubyIO rubyIO = RubyIO.convertToIO(context, io);
+        getBufferForWriting(context);
+        validateRange(context, offset, length);
+
+        if (length == 0) return asFixnum(context, 0);
+
+        IRubyObject scheduler = context.getFiberCurrentThread().getSchedulerCurrent();
         if (!scheduler.isNil()) {
-            IRubyObject result = FiberScheduler.ioPRead(context, scheduler, io, this, fromInteger, lengthInteger, offsetInteger);
+            IRubyObject result = FiberScheduler.ioPRead(context, scheduler, rubyIO, this, from, offset, length);
+
             if (result != null) return result;
         }
 
-        int from = toInt(context, fromInteger);
-
-        return pread(context, RubyIO.convertToIO(context, io), from, length, offset);
-    }
-
-    public IRubyObject pread(ThreadContext context, RubyIO io, int from, int length, int offset) {
+        // The scheduler's respond_to? check may have changed this buffer, so resolve it again.
+        ByteBuffer buffer = getBufferForWriting(context);
         validateRange(context, offset, length);
 
-        ByteBuffer buffer = getBufferForWriting(context);
-
-        return preadInternal(context, io, buffer, from, offset, length);
+        return preadInternal(context, rubyIO, buffer, from, offset, length);
     }
 
     /**
-     * Read from the given io into the given buffer base at the given offset, from location, and size limit. The buffer will be left
-     * with its position unchanged.
-     *
-     *
-     * @param context
-     * @param io
-     * @param base
-     * @param from
-     * @param offset
-     * @param size
-     * @return
+     * Perform one read of at most size bytes from the given io at the given from position into the given buffer
+     * base at the given offset. The io's position is not changed.
      */
     @CRuby(value = "io_buffer_pread_internal", file = "io_buffer.c")
-    private static IRubyObject preadInternal(ThreadContext context, RubyIO io, ByteBuffer base, int from, int offset, int size) {
+    private static IRubyObject preadInternal(ThreadContext context, RubyIO io, ByteBuffer base, long from, int offset, int size) {
+        // The IO layer takes an int position.
+        int position = checkInt(context, from);
         OpenFile fptr = io.getOpenFileChecked();
         final boolean locked = fptr.lock();
         try {
-            base.position(offset);
-            base.limit(offset + size);
-            int result = OpenFile.preadInternal(context, fptr, fptr.fd(), base, from, size);
+            // Other threads may use the same memory, so move the position and limit of a private view.
+            base = base.duplicate().position(offset).limit(offset + size);
+            int result = OpenFile.preadInternal(context, fptr, fptr.fd(), base, position, size);
             return FiberScheduler.result(context, result, fptr.errno());
         } finally {
-            base.clear();
             if (locked) fptr.unlock();
         }
     }
 
     // MRI: length parts of io_buffer_extract_length_offset and io_buffer_extract_length
     private int extractLength(ThreadContext context, IRubyObject _length, int offset) {
-        if (!_length.isNil()) {
-            if (RubyNumeric.negativeInt(context, _length)) {
-                throw argumentError(context, "Length can't be negative!");
-            }
-
-            return toInt(context, _length);
-        }
+        if (!_length.isNil()) return extractCount(context, _length, "Length can't be negative!");
 
         return defaultLength(context, offset);
     }
@@ -2098,11 +2031,26 @@ public class RubyIOBuffer extends RubyObject {
 
     // MRI: offset parts of io_buffer_extract_length_offset and io_buffer_extract_offset
     private static int extractOffset(ThreadContext context, IRubyObject _offset) {
-        if (RubyNumeric.negativeInt(context, _offset)) {
-            throw argumentError(context, "Offset can't be negative!");
-        }
+        return extractCount(context, _offset, "Offset can't be negative!");
+    }
 
-        return toInt(context, _offset);
+    @CRuby(value = "io_buffer_extract_offset_length", file = "io_buffer.c", note = "offset, where nil means zero")
+    private static int extractOptionalOffset(ThreadContext context, IRubyObject _offset) {
+        return _offset.isNil() ? 0 : extractOffset(context, _offset);
+    }
+
+    private static RubyIOBuffer castToBuffer(ThreadContext context, IRubyObject object) {
+        if (!(object instanceof RubyIOBuffer buffer)) throw typeError(context, object, context.runtime.getIOBuffer());
+
+        return buffer;
+    }
+
+    // An Integer that is not negative. Like rb_int_negative_p, other types are not converted.
+    private static int extractCount(ThreadContext context, IRubyObject value, String negativeMessage) {
+        if (!(value instanceof RubyInteger integer)) throw typeError(context, "not an Integer");
+        if (integer.isNegativeNumber(context)) throw argumentError(context, negativeMessage);
+
+        return toInt(context, integer);
     }
 
     private static int extractSize(ThreadContext context, IRubyObject _size) {
@@ -2115,162 +2063,132 @@ public class RubyIOBuffer extends RubyObject {
 
     @JRubyMethod(name = "write")
     public IRubyObject write(ThreadContext context, IRubyObject io) {
-        IRubyObject scheduler = context.getFiberCurrentThread().getSchedulerCurrent();
-
-        if (!scheduler.isNil()) {
-            IRubyObject result = FiberScheduler.ioWrite(context, scheduler, io, this,
-                    asFixnum(context, size), asFixnum(context, 0));
-
-            if (result != null) return result;
-        }
-
-        return write(context, io, size, 0);
+        return write(context, io, 0, defaultLength(context, 0));
     }
 
     @JRubyMethod(name = "write")
-    public IRubyObject write(ThreadContext context, IRubyObject io, IRubyObject length) {
-        IRubyObject scheduler = context.getFiberCurrentThread().getSchedulerCurrent();
-        int len = toInteger(context, length).asInt(context);
-        if (len == 0) len = size;
-        RubyInteger lengthInteger = asFixnum(context, len);
+    public IRubyObject write(ThreadContext context, IRubyObject io, IRubyObject _offset) {
+        int offset = extractOptionalOffset(context, _offset);
 
-        if (!scheduler.isNil()) {
-            IRubyObject result = FiberScheduler.ioWrite(context, scheduler, io, this, lengthInteger, RubyFixnum.zero(context.runtime));
-            if (result != null) return result;
-        }
-
-        return write(context, io, len, 0);
+        return write(context, io, offset, defaultLength(context, offset));
     }
 
     @JRubyMethod(name = "write")
-    public IRubyObject write(ThreadContext context, IRubyObject io, IRubyObject length, IRubyObject offset) {
-        IRubyObject scheduler = context.getFiberCurrentThread().getSchedulerCurrent();
-        RubyInteger offsetInteger = toInteger(context, offset);
-        int len = toInteger(context, length).asInt(context);
-        if (len == 0) len = size - offsetInteger.asInt(context);
-        RubyInteger lengthInteger = asFixnum(context, len);
+    public IRubyObject write(ThreadContext context, IRubyObject io, IRubyObject _offset, IRubyObject _length) {
+        int offset = extractOptionalOffset(context, _offset);
 
-        if (!scheduler.isNil()) {
-            IRubyObject result = FiberScheduler.ioWrite(context, scheduler, io, this, lengthInteger, offsetInteger);
-            if (result != null) return result;
-        }
-
-        return write(context, io, len, offsetInteger.asInt(context));
+        return write(context, io, offset, extractLength(context, _length, offset));
     }
 
-    public IRubyObject write(ThreadContext context, IRubyObject io, int length, int offset) {
+    @CRuby(value = "rb_io_buffer_write", file = "io_buffer.c")
+    public IRubyObject write(ThreadContext context, IRubyObject io, int offset, int length) {
+        RubyIO rubyIO = RubyIO.convertToIO(context, io).GetWriteIO();
+        getBufferForReading(context);
         validateRange(context, offset, length);
 
-        ByteBuffer buffer = getBufferForReading(context);
+        if (length == 0) return asFixnum(context, 0);
 
-        return writeInternal(context, RubyIO.convertToIO(context, io), buffer, offset, length);
+        IRubyObject scheduler = context.getFiberCurrentThread().getSchedulerCurrent();
+        if (!scheduler.isNil()) {
+            IRubyObject result = FiberScheduler.ioWrite(context, scheduler, rubyIO, this, offset, length);
+
+            if (result != null) return result;
+        }
+
+        // The scheduler's respond_to? check may have changed this buffer, so resolve it again.
+        ByteBuffer buffer = getBufferForReading(context);
+        validateRange(context, offset, length);
+
+        return writeInternal(context, rubyIO, buffer, offset, length);
     }
 
+    /**
+     * Perform one write of at most size bytes from the given buffer base at the given offset to the given io.
+     */
+    @CRuby(value = "io_buffer_write_internal", file = "io_buffer.c")
     private static IRubyObject writeInternal(ThreadContext context, RubyIO io, ByteBuffer base, int offset, int size) {
         OpenFile fptr = io.getOpenFileChecked();
         final boolean locked = fptr.lock();
         try {
-            base.position(offset);
-            base.limit(offset + size);
+            // Other threads may use the same memory, so move the position and limit of a private view.
+            base = base.duplicate().position(offset).limit(offset + size);
             int result = OpenFile.writeInternal(context, fptr, base, offset, size);
             return FiberScheduler.result(context, result, fptr.errno());
         } finally {
-            base.clear();
             if (locked) fptr.unlock();
         }
     }
-    
+
     @JRubyMethod(name = "pwrite")
     public IRubyObject pwrite(ThreadContext context, IRubyObject io, IRubyObject _from) {
-        IRubyObject scheduler = context.getFiberCurrentThread().getSchedulerCurrent();
-        RubyInteger fromInteger = toInteger(context, _from);
-        int offset = 0;
-        int length = defaultLength(context, offset);
-
-        if (!scheduler.isNil()) {
-            IRubyObject result = FiberScheduler.ioPWrite(context, scheduler, io, this, fromInteger,
-                    asFixnum(context, length), asFixnum(context, 0));
-            if (result != null) return result;
-        }
-
-        int from = toInt(context, fromInteger);
-
-        return pwrite(context, RubyIO.convertToIO(context, io), from, length, offset);
+        return pwrite(context, io, toLong(context, _from), 0, defaultLength(context, 0));
     }
 
     @JRubyMethod(name = "pwrite")
-    public IRubyObject pwrite(ThreadContext context, IRubyObject io, IRubyObject _from, IRubyObject _length) {
-        IRubyObject scheduler = context.getFiberCurrentThread().getSchedulerCurrent();
-        RubyInteger fromInteger = toInteger(context, _from);
-        int offset = 0;
-        int length = toInteger(context, _length).asInt(context);
-        if (length == 0) length = size;
-        RubyInteger lengthInteger = asFixnum(context, length);
+    public IRubyObject pwrite(ThreadContext context, IRubyObject io, IRubyObject _from, IRubyObject _offset) {
+        long from = toLong(context, _from);
+        int offset = extractOptionalOffset(context, _offset);
 
-        if (!scheduler.isNil()) {
-            IRubyObject result = FiberScheduler.ioPWrite(context, scheduler, io, this, fromInteger, lengthInteger, RubyFixnum.zero(context.runtime));
-            if (result != null) return result;
-        }
-
-        int from = toInt(context, fromInteger);
-
-        return pwrite(context, RubyIO.convertToIO(context, io), from, length, offset);
+        return pwrite(context, io, from, offset, defaultLength(context, offset));
     }
 
     @JRubyMethod(name = "pwrite", required = 2, optional = 2, checkArity = false)
     public IRubyObject pwrite(ThreadContext context, IRubyObject[] args) {
-        Arity.checkArgumentCount(context, args, 2, 4);
-
-        switch (args.length) {
+        switch (Arity.checkArgumentCount(context, args, 2, 4)) {
             case 2:
                 return pwrite(context, args[0], args[1]);
             case 3:
                 return pwrite(context, args[0], args[1], args[2]);
-            case 4:
+            default:
                 return pwrite(context, args[0], args[1], args[2], args[3]);
         }
-
-        return context.nil;
     }
 
-    public IRubyObject pwrite(ThreadContext context, IRubyObject io, IRubyObject _from, IRubyObject _length, IRubyObject _offset) {
-        IRubyObject scheduler = context.getFiberCurrentThread().getSchedulerCurrent();
-        RubyInteger fromInteger = toInteger(context, _from);
-        RubyInteger offsetInteger = toInteger(context, _offset);
-        int offset = extractOffset(context, offsetInteger);
-        int length = toInteger(context, _length).asInt(context);
-        if (length == 0) length = size - offset;
-        RubyInteger lengthInteger = asFixnum(context, length);
+    public IRubyObject pwrite(ThreadContext context, IRubyObject io, IRubyObject _from, IRubyObject _offset, IRubyObject _length) {
+        long from = toLong(context, _from);
+        int offset = extractOptionalOffset(context, _offset);
 
+        return pwrite(context, io, from, offset, extractLength(context, _length, offset));
+    }
+
+    @CRuby(value = "rb_io_buffer_pwrite", file = "io_buffer.c")
+    public IRubyObject pwrite(ThreadContext context, IRubyObject io, long from, int offset, int length) {
+        RubyIO rubyIO = RubyIO.convertToIO(context, io).GetWriteIO();
+        getBufferForReading(context);
+        validateRange(context, offset, length);
+
+        if (length == 0) return asFixnum(context, 0);
+
+        IRubyObject scheduler = context.getFiberCurrentThread().getSchedulerCurrent();
         if (!scheduler.isNil()) {
-            IRubyObject result = FiberScheduler.ioPWrite(context, scheduler, io, this, fromInteger, lengthInteger, offsetInteger);
+            IRubyObject result = FiberScheduler.ioPWrite(context, scheduler, rubyIO, this, from, offset, length);
+
             if (result != null) return result;
         }
 
-        int from = toInt(context, fromInteger);
-
-        return pwrite(context, RubyIO.convertToIO(context, io), from, length, offset);
-    }
-
-    public IRubyObject pwrite(ThreadContext context, RubyIO io, int from, int length, int offset) {
+        // The scheduler's respond_to? check may have changed this buffer, so resolve it again.
+        ByteBuffer buffer = getBufferForReading(context);
         validateRange(context, offset, length);
 
-        ByteBuffer buffer = getBufferForReading(context);
-        int size = this.size - offset;
-
-        return pwriteInternal(context, RubyIO.convertToIO(context, io), buffer, from, offset, length);
+        return pwriteInternal(context, rubyIO, buffer, from, offset, length);
     }
 
-    private static IRubyObject pwriteInternal(ThreadContext context, RubyIO io, ByteBuffer base, int from, int offset, int size) {
+    /**
+     * Perform one write of at most size bytes from the given buffer base at the given offset to the given io at the
+     * given from position. The io's position is not changed.
+     */
+    @CRuby(value = "io_buffer_pwrite_internal", file = "io_buffer.c")
+    private static IRubyObject pwriteInternal(ThreadContext context, RubyIO io, ByteBuffer base, long from, int offset, int size) {
+        // The IO layer takes an int position.
+        int position = checkInt(context, from);
         OpenFile fptr = io.getOpenFileChecked();
         final boolean locked = fptr.lock();
         try {
-            base.position(offset);
-            base.limit(offset + size);
-            int result = OpenFile.pwriteInternal(context, fptr, fptr.fd(), base, from, size);
+            // Other threads may use the same memory, so move the position and limit of a private view.
+            base = base.duplicate().position(offset).limit(offset + size);
+            int result = OpenFile.pwriteInternal(context, fptr, fptr.fd(), base, position, size);
             return FiberScheduler.result(context, result, fptr.errno());
         } finally {
-            base.clear();
             if (locked) fptr.unlock();
         }
     }

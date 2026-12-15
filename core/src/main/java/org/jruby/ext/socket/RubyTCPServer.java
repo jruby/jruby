@@ -156,13 +156,14 @@ public class RubyTCPServer extends RubyTCPSocket {
 
                 if (!ready) {
                     // we were woken up without being selected...poll for thread events and go back to sleep
-                    context.pollThreadEvents();
+                    ThreadContext.pollThreadEvents(context);
 
                 } else {
                     SocketChannel connected = getServerSocketChannel().accept();
                     if (connected == null) continue;
 
                     connected.finishConnect();
+                    connected.configureBlocking(false);
 
                     // otherwise one key has been selected (ours) so we get the channel and hand it off
                     return initAcceptedSocket(context, socket, connected);
@@ -281,7 +282,7 @@ public class RubyTCPServer extends RubyTCPSocket {
 
                 if (!ready) {
                     // we were woken up without being selected...poll for thread events and go back to sleep
-                    context.pollThreadEvents();
+                    ThreadContext.pollThreadEvents(context);
 
                 } else {
                     SocketChannel connected = getServerSocketChannel().accept();

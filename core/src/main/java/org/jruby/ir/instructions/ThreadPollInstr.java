@@ -47,7 +47,7 @@ public class ThreadPollInstr extends NoOperandInstr implements FixedArityInstr {
     @Override
     public Object interpret(ThreadContext context, StaticScope currScope, DynamicScope currDynScope, IRubyObject self, Object[] temp) {
         if (IRRuntimeHelpers.inProfileMode()) Profiler.clockTick();
-        context.callThreadPoll();
+        ThreadContext.callThreadPoll(context);
         return null;
     }
 }

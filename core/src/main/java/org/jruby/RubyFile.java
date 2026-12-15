@@ -303,7 +303,7 @@ public class RubyFile extends RubyIO implements EncodingCapable {
                     try {
                         context.getThread().sleep(100);
                     } catch (InterruptedException ie) {
-                        context.pollThreadEvents();
+                        ThreadContext.pollThreadEvents(context);
                     }
                     fptr.checkClosed();
                     continue;

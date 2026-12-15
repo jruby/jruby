@@ -1148,6 +1148,16 @@ describe "A method" do
 
         -> { m(1) {} }.should.raise(ArgumentError, 'no block accepted')
         -> { m(1, &proc {}) }.should.raise(ArgumentError, 'no block accepted')
+        -> { m(1, 2) {} }.should.raise(ArgumentError, 'wrong number of arguments (given 2, expected 1)')
+      end
+
+      evaluate <<-ruby do
+        def m(a:, &nil); a end;
+        ruby
+
+        m(a: 1).should == 1
+
+        -> { m(a: 1, b: 2) {} }.should.raise(ArgumentError, 'unknown keyword: :b')
       end
     end
   end

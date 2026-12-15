@@ -2063,7 +2063,8 @@ public class RubyArrayNative<T extends IRubyObject> extends RubyArray<T> {
 
     public IRubyObject fill(ThreadContext context, IRubyObject arg, Block block) {
         if (!block.isGiven()) return fillCommon(context, 0, realLength, arg);
-        if (arg instanceof RubyRange range) {
+        RubyRange range = checkRange(context, arg);
+        if (range != null) {
             int[] beglen = range.begLenInt(context, realLength, 1);
             return fillCommon(context, beglen[0], beglen[1], block);
         }
@@ -2076,13 +2077,25 @@ public class RubyArrayNative<T extends IRubyObject> extends RubyArray<T> {
         if (block.isGiven()) {
             int beg = fillBegin(context, arg1);
             return fillCommon(context, beg, fillLen(context, beg, arg2), block);
-        } else if (arg2 instanceof RubyRange range) {
+        }
+
+        RubyRange range = checkRange(context, arg2);
+        if (range != null) {
             int[] beglen = range.begLenInt(context, realLength, 1);
             return fillCommon(context, beglen[0], beglen[1], arg1);
         } else {
             int beg = fillBegin(context, arg2);
             return fillCommon(context, beg, fillLen(context, beg, null), arg1);
         }
+    }
+
+    // MRI: rb_range_beg_len also accepts an object responding to begin, end and exclude_end?
+    private RubyRange checkRange(ThreadContext context, IRubyObject arg) {
+        if (arg instanceof RubyRange range) return range;
+        if (arg instanceof RubyFixnum) return null;
+
+        RubyRange.RangeLike like = RubyRange.rangeValues(context, arg);
+        return like == null ? null : RubyRange.newRange(context, like.begin, like.end, like.excl);
     }
 
     public IRubyObject fill(ThreadContext context, IRubyObject arg1, IRubyObject arg2, IRubyObject arg3, Block block) {
@@ -2153,29 +2166,72 @@ public class RubyArrayNative<T extends IRubyObject> extends RubyArray<T> {
     }
 
 
-    @CRuby(value = "rb_ary_index", file = "array.c")
+    @CRuby(value = "rb_ary_index", file = "array.c", note = "search for an object")
     public IRubyObject index(ThreadContext context, IRubyObject obj) {
+        return indexFrom(context, obj, 0);
+    }
+
+    private IRubyObject indexFrom(ThreadContext context, IRubyObject obj, int start) {
         final int kind = searchKind(context, obj);
-        for (int i = 0; i < realLength; i++) {
+        for (int i = start; i < realLength; i++) {
             if (searchEqual(context, kind, eltOk(i), obj)) return asFixnum(context, i);
         }
 
         return context.nil;
     }
 
-    public IRubyObject index(ThreadContext context, IRubyObject obj, Block unused) {
-        if (unused.isGiven()) warn(context, "given block not used");
-        return index(context, obj);
+    @CRuby(value = "rb_ary_index", file = "array.c", note = "an object or only keywords")
+    public IRubyObject index(ThreadContext context, IRubyObject arg, Block block) {
+        if (takeKeywords(context)) {
+            if (!block.isGiven()) return enumeratorize(context.runtime, this, "index", new IRubyObject[] { arg }, true);
+            return indexFrom(context, indexStart(context, arg), block);
+        }
+
+        if (block.isGiven()) warn(context, "given block not used");
+        return index(context, arg);
     }
 
+    @CRuby(value = "rb_ary_index", file = "array.c", note = "an object and keywords")
+    public IRubyObject index(ThreadContext context, IRubyObject obj, IRubyObject opts, Block block) {
+        if (!takeKeywords(context)) throw argumentError(context, 2, 0, 1);
+
+        if (block.isGiven()) warn(context, "given block not used");
+        int start = indexStart(context, opts);
+        return start < 0 ? context.nil : indexFrom(context, obj, start);
+    }
+
+    @CRuby(value = "rb_ary_index", file = "array.c", note = "block without keywords")
     public IRubyObject index(ThreadContext context, Block block) {
+        ThreadContext.resetCallInfo(context);
         if (!block.isGiven()) return enumeratorize(context.runtime, this, "index");
 
-        for (int i = 0; i < realLength; i++) {
+        return indexFrom(context, 0, block);
+    }
+
+    private IRubyObject indexFrom(ThreadContext context, int start, Block block) {
+        if (start < 0) return context.nil;
+
+        for (int i = start; i < realLength; i++) {
             if (block.yield(context, eltOk(i)).isTrue()) return asFixnum(context, i);
         }
 
         return context.nil;
+    }
+
+    /**
+     * Returns the position where a forward search with the {@code offset:} keyword starts. A negative
+     * offset counts from the end. Returns -1 when it is still before the start of the array.
+     */
+    @CRuby(value = "offset_option", file = "array.c", note = "and the start of rb_ary_index")
+    private int indexStart(ThreadContext context, IRubyObject opts) {
+        IRubyObject value = ArgsUtil.extractKeywordArg(context, (RubyHash) opts, "offset");
+        if (value == null) return 0;
+
+        // to_int may change the array, so read its size after converting.
+        long offset = toLong(context, value);
+        if (offset < 0 && (offset += realLength) < 0) return -1;
+
+        return offset < realLength ? (int) offset : realLength;
     }
 
     public IRubyObject bsearch(ThreadContext context, Block block) {
@@ -2246,12 +2302,16 @@ public class RubyArrayNative<T extends IRubyObject> extends RubyArray<T> {
         return low;
     }
 
-    @CRuby(value = "rb_ary_rindex", file = "array.c")
+    @CRuby(value = "rb_ary_rindex", file = "array.c", note = "search for an object")
     public IRubyObject rindex(ThreadContext context, IRubyObject obj) {
         unpack(context);
 
+        return rindexFrom(context, obj, realLength - 1);
+    }
+
+    private IRubyObject rindexFrom(ThreadContext context, IRubyObject obj, int start) {
         final int kind = searchKind(context, obj);
-        int i = realLength;
+        int i = start + 1;
 
         while (i-- > 0) {
             if (i > realLength) {
@@ -2264,15 +2324,37 @@ public class RubyArrayNative<T extends IRubyObject> extends RubyArray<T> {
         return context.nil;
     }
 
-    public IRubyObject rindex(ThreadContext context, IRubyObject obj, Block unused) {
-        if (unused.isGiven()) warn(context, "given block not used");
-        return rindex(context, obj);
+    @CRuby(value = "rb_ary_rindex", file = "array.c", note = "an object or only keywords")
+    public IRubyObject rindex(ThreadContext context, IRubyObject arg, Block block) {
+        if (takeKeywords(context)) {
+            if (!block.isGiven()) return enumeratorize(context.runtime, this, "rindex", new IRubyObject[] { arg }, true);
+            return rindexFrom(context, rindexStart(context, arg), block);
+        }
+
+        if (block.isGiven()) warn(context, "given block not used");
+        return rindex(context, arg);
     }
 
+    @CRuby(value = "rb_ary_rindex", file = "array.c", note = "an object and keywords")
+    public IRubyObject rindex(ThreadContext context, IRubyObject obj, IRubyObject opts, Block block) {
+        if (!takeKeywords(context)) throw argumentError(context, 2, 0, 1);
+
+        if (block.isGiven()) warn(context, "given block not used");
+        int start = rindexStart(context, opts);
+        unpack(context);
+        return rindexFrom(context, obj, start);
+    }
+
+    @CRuby(value = "rb_ary_rindex", file = "array.c", note = "block without keywords")
     public IRubyObject rindex(ThreadContext context, Block block) {
+        ThreadContext.resetCallInfo(context);
         if (!block.isGiven()) return enumeratorize(context.runtime, this, "rindex");
 
-        int i = realLength;
+        return rindexFrom(context, realLength - 1, block);
+    }
+
+    private IRubyObject rindexFrom(ThreadContext context, int start, Block block) {
+        int i = start + 1;
 
         while (i-- > 0) {
             if (i >= realLength) {
@@ -2283,6 +2365,28 @@ public class RubyArrayNative<T extends IRubyObject> extends RubyArray<T> {
         }
 
         return context.nil;
+    }
+
+    /**
+     * Returns the position where a backward search with the {@code offset:} keyword starts. A negative
+     * offset counts from the end, and one past the end starts at the last element. Returns -1 when the
+     * offset is still before the start of the array, which finds nothing.
+     */
+    @CRuby(value = "offset_option", file = "array.c", note = "and the start of rb_ary_rindex")
+    private int rindexStart(ThreadContext context, IRubyObject opts) {
+        IRubyObject value = ArgsUtil.extractKeywordArg(context, (RubyHash) opts, "offset");
+        if (value == null) return realLength - 1;
+
+        // to_int may change the array, so read its size after converting.
+        long offset = toLong(context, value);
+        int last = realLength - 1;
+        if (offset < 0 && (offset += realLength) < 0) return -1;
+
+        return offset < last ? (int) offset : last;
+    }
+
+    private static boolean takeKeywords(ThreadContext context) {
+        return ThreadContext.hasNonemptyKeywords(ThreadContext.resetCallInfo(context));
     }
 
     @CRuby(value = "rb_ary_reverse_bang", file = "array.c")
@@ -2780,7 +2884,8 @@ public class RubyArrayNative<T extends IRubyObject> extends RubyArray<T> {
     public IRubyObject slice_bang(ThreadContext context, IRubyObject arg0) {
         modifyCheck(context);
 
-        if (arg0 instanceof RubyRange range) {
+        RubyRange range = checkRange(context, arg0);
+        if (range != null) {
             if (!range.checkBegin(context, realLength)) return context.nil;
 
             int pos = checkInt(context, range.begLen0(context, realLength));

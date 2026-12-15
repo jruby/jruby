@@ -63,6 +63,15 @@ describe "Kernel#warn" do
     }.should output(nil, "line 1\nline 2\n")
   end
 
+  it "writes each element on a line when passed an object that responds to #to_ary" do
+    obj = mock("array")
+    obj.should_receive(:to_ary).and_return(["line 1", "line 2"])
+    -> {
+      $VERBOSE = true
+      warn(obj)
+    }.should output(nil, "line 1\nline 2\n")
+  end
+
   it "does not write strings when passed no arguments" do
     -> {
       $VERBOSE = true
