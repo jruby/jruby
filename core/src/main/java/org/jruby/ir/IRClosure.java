@@ -5,6 +5,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.function.Supplier;
 
+import org.jruby.RubyInstanceConfig;
 import org.jruby.RubySymbol;
 import org.jruby.ast.DefNode;
 import org.jruby.ast.IterNode;
@@ -81,7 +82,8 @@ public class IRClosure extends IRScope {
         isEND = c.isEND;
 
         this.signature = c.signature;
-        this.traceName = c.getTraceName();
+        // Only --debug builds trace instructions
+        if (RubyInstanceConfig.FULL_TRACE_ENABLED) this.traceName = c.getTraceName();
     }
 
     private static final ByteList CLOSURE = new ByteList(new byte[] {'_', 'C', 'L', 'O', 'S', 'U', 'R', 'E', '_'});
