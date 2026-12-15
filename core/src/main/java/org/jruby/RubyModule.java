@@ -2104,6 +2104,17 @@ public class RubyModule extends RubyObject {
         return searchWithCacheAndRefinements(name, refinedScope);
     }
 
+    /**
+     * Search for the named method in this class and in superclasses applying refinements from the given scope. If
+     * found return the method; otherwise, return UndefinedMethod.
+     *
+     * @param name the method name
+     * @param refinedScope the scope containing refinements to search
+     * @return the method or UndefinedMethod
+     */
+    public SwitchPointCache searchWithRefinements2(String name, StaticScope refinedScope) {
+        return searchWithCacheAndRefinements2(name, refinedScope);
+    }
 
     @Deprecated(since = "10.0.1.0")
     public final CacheEntry searchWithCache(String id, boolean cacheUndef) {

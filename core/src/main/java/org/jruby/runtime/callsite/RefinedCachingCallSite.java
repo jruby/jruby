@@ -26,122 +26,122 @@ public class RefinedCachingCallSite extends CachingCallSite {
     @Override
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject... args) {
         RubyClass selfType = getClass(self);
-        CacheEntry entry = selfType.searchWithRefinements(methodName, scope);
-        DynamicMethod method = entry.method;
+        SwitchPointCache entry = selfType.searchWithRefinements2(methodName, scope);
+        DynamicMethod method = entry.method();
 
         if (methodMissing(method, caller)) {
             method = Helpers.selectMethodMissing(context, selfType, method.getVisibility(), methodName, callType);
         }
 
-        return method.call(context, self, entry.sourceModule, methodName, args);
+        return method.call(context, self, entry.sourceModule(), methodName, args);
     }
 
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject[] args, Block block) {
         RubyClass selfType = getClass(self);
-        CacheEntry entry = selfType.searchWithRefinements(methodName, scope);
-        DynamicMethod method = entry.method;
+        SwitchPointCache entry = selfType.searchWithRefinements2(methodName, scope);
+        DynamicMethod method = entry.method();
 
         if (methodMissing(method, caller)) {
             method = Helpers.selectMethodMissing(context, selfType, method.getVisibility(), methodName, callType);
         }
 
-        return method.call(context, self, entry.sourceModule, methodName, args, block);
+        return method.call(context, self, entry.sourceModule(), methodName, args, block);
     }
 
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self) {
         RubyClass selfType = getClass(self);
-        CacheEntry entry = selfType.searchWithRefinements(methodName, scope);
-        DynamicMethod method = entry.method;
+        SwitchPointCache entry = selfType.searchWithRefinements2(methodName, scope);
+        DynamicMethod method = entry.method();
 
         if (methodMissing(method, caller)) {
             method = Helpers.selectMethodMissing(context, selfType, method.getVisibility(), methodName, callType);
         }
 
-        return method.call(context, self, entry.sourceModule, methodName);
+        return method.call(context, self, entry.sourceModule(), methodName);
     }
 
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, Block block) {
         RubyClass selfType = getClass(self);
-        CacheEntry entry = selfType.searchWithRefinements(methodName, scope);
-        DynamicMethod method = entry.method;
+        SwitchPointCache entry = selfType.searchWithRefinements2(methodName, scope);
+        DynamicMethod method = entry.method();
 
         if (methodMissing(method, caller)) {
             method = Helpers.selectMethodMissing(context, selfType, method.getVisibility(), methodName, callType);
         }
 
-        return method.call(context, self, entry.sourceModule, methodName, block);
+        return method.call(context, self, entry.sourceModule(), methodName, block);
     }
 
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject arg0) {
         RubyClass selfType = getClass(self);
-        CacheEntry entry = selfType.searchWithRefinements(methodName, scope);
-        DynamicMethod method = entry.method;
+        SwitchPointCache entry = selfType.searchWithRefinements2(methodName, scope);
+        DynamicMethod method = entry.method();
 
         if (methodMissing(method, caller)) {
             method = Helpers.selectMethodMissing(context, selfType, method.getVisibility(), methodName, callType);
         }
 
-        return method.call(context, self, entry.sourceModule, methodName, arg0);
+        return method.call(context, self, entry.sourceModule(), methodName, arg0);
     }
 
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject arg0, Block block) {
         RubyClass selfType = getClass(self);
-        CacheEntry entry = selfType.searchWithRefinements(methodName, scope);
-        DynamicMethod method = entry.method;
+        SwitchPointCache entry = selfType.searchWithRefinements2(methodName, scope);
+        DynamicMethod method = entry.method();
 
         if (methodMissing(method, caller)) {
             method = Helpers.selectMethodMissing(context, selfType, method.getVisibility(), methodName, callType);
         }
 
-        return method.call(context, self, entry.sourceModule, methodName, arg0, block);
+        return method.call(context, self, entry.sourceModule(), methodName, arg0, block);
     }
 
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject arg0, IRubyObject arg1) {
         RubyClass selfType = getClass(self);
-        CacheEntry entry = selfType.searchWithRefinements(methodName, scope);
-        DynamicMethod method = entry.method;
+        SwitchPointCache entry = selfType.searchWithRefinements2(methodName, scope);
+        DynamicMethod method = entry.method();
 
         if (methodMissing(method, caller)) {
             method = Helpers.selectMethodMissing(context, selfType, method.getVisibility(), methodName, callType);
         }
 
-        return method.call(context, self, entry.sourceModule, methodName, arg0, arg1);
+        return method.call(context, self, entry.sourceModule(), methodName, arg0, arg1);
     }
 
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject arg0, IRubyObject arg1, Block block) {
         RubyClass selfType = getClass(self);
-        CacheEntry entry = selfType.searchWithRefinements(methodName, scope);
-        DynamicMethod method = entry.method;
+        SwitchPointCache entry = selfType.searchWithRefinements2(methodName, scope);
+        DynamicMethod method = entry.method();
 
         if (methodMissing(method, caller)) {
             method = Helpers.selectMethodMissing(context, selfType, method.getVisibility(), methodName, callType);
         }
 
-        return method.call(context, self, entry.sourceModule, methodName, arg0, arg1, block);
+        return method.call(context, self, entry.sourceModule(), methodName, arg0, arg1, block);
     }
 
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject arg0, IRubyObject arg1, IRubyObject arg2) {
         RubyClass selfType = getClass(self);
-        CacheEntry entry = selfType.searchWithRefinements(methodName, scope);
-        DynamicMethod method = entry.method;
+        SwitchPointCache entry = selfType.searchWithRefinements2(methodName, scope);
+        DynamicMethod method = entry.method();
 
         if (methodMissing(method, caller)) {
             method = Helpers.selectMethodMissing(context, selfType, method.getVisibility(), methodName, callType);
         }
 
-        return method.call(context, self, entry.sourceModule, methodName, arg0, arg1, arg2);
+        return method.call(context, self, entry.sourceModule(), methodName, arg0, arg1, arg2);
     }
 
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject arg0, IRubyObject arg1, IRubyObject arg2, Block block) {
         RubyClass selfType = getClass(self);
-        CacheEntry entry = selfType.searchWithRefinements(methodName, scope);
-        DynamicMethod method = entry.method;
+        SwitchPointCache entry = selfType.searchWithRefinements2(methodName, scope);
+        DynamicMethod method = entry.method();
 
         if (methodMissing(method, caller)) {
             method = Helpers.selectMethodMissing(context, selfType, method.getVisibility(), methodName, callType);
         }
 
-        return method.call(context, self, entry.sourceModule, methodName, arg0, arg1, arg2, block);
+        return method.call(context, self, entry.sourceModule(), methodName, arg0, arg1, arg2, block);
     }
 
     protected boolean methodMissing(DynamicMethod method, IRubyObject caller) {

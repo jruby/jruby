@@ -18,7 +18,7 @@ public class ShiftLeftCallSite extends MonomorphicCallSite {
     @Override
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, long arg1) {
         if (self instanceof RubyFixnum) {
-            CacheEntry cache = this.cache;
+            SwitchPointCache cache = this.cache;
             if (cache instanceof FixnumEntry && cache.typeOk(getMetaClass(self))) {
                 return ((RubyFixnum) self).op_lshift(context, arg1);
             }
@@ -29,7 +29,7 @@ public class ShiftLeftCallSite extends MonomorphicCallSite {
     @Override
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject arg1) {
         if (self instanceof RubyFixnum) {
-            CacheEntry cache = this.cache;
+            SwitchPointCache cache = this.cache;
             if (cache instanceof FixnumEntry && cache.typeOk(getMetaClass(self))) {
                 return ((RubyFixnum) self).op_lshift(context, arg1);
             }
@@ -38,8 +38,8 @@ public class ShiftLeftCallSite extends MonomorphicCallSite {
     }
 
     @Override
-    protected CacheEntry setCache(final CacheEntry entry, final IRubyObject self) {
-        if (self instanceof RubyFixnum && entry.method.isBuiltin()) {
+    protected SwitchPointCache setCache(final SwitchPointCache entry, final IRubyObject self) {
+        if (self instanceof RubyFixnum && entry.method().isBuiltin()) {
             return cache = new FixnumEntry(entry); // tagged entry - do isBuiltin check once
         }
         return cache = entry;
@@ -48,18 +48,10 @@ public class ShiftLeftCallSite extends MonomorphicCallSite {
     @Override
     public boolean isBuiltin(final IRubyObject self) {
         if (self instanceof RubyFixnum) {
-            CacheEntry cache = this.cache;
+            SwitchPointCache cache = this.cache;
             if (cache.typeOk(getMetaClass(self))) return cache instanceof FixnumEntry;
         }
         return super.isBuiltin(self);
-    }
-
-    private static class FixnumEntry extends CacheEntry {
-
-        FixnumEntry(CacheEntry entry) {
-            super(entry.method, entry.sourceModule, entry.token);
-        }
-
     }
 
 }

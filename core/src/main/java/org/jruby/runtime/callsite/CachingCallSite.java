@@ -16,28 +16,29 @@ import static org.jruby.api.Convert.asFloat;
 
 public abstract class CachingCallSite extends CallSite {
 
-    protected CacheEntry cache = CacheEntry.NULL_CACHE;
+    protected SwitchPointCache cache = SwitchPointCache.NULL_CACHE;
 
     public CachingCallSite(String methodName, CallType callType) {
         super(methodName, callType);
     }
 
     public final CacheEntry getCache() {
-        return cache;
+        return cache.cacheEntry();
     }
 
-    protected CacheEntry setCache(CacheEntry entry, IRubyObject self) {
+    protected SwitchPointCache setCache(SwitchPointCache entry, IRubyObject self) {
         return cache = entry;
     }
 
     public final boolean isOptimizable() {
-        return cache != CacheEntry.NULL_CACHE;
+        return cache != SwitchPointCache.NULL_CACHE;
     }
 
+    @Deprecated(since = "10.1.4.0")
     public final int getCachedClassIndex() {
-        CacheEntry cache = this.cache;
-        if (cache != CacheEntry.NULL_CACHE) {
-            return cache.method.getImplementationClass().getClassIndex().ordinal();
+        SwitchPointCache cache = this.cache;
+        if (cache != SwitchPointCache.NULL_CACHE) {
+            return cache.method().getImplementationClass().getClassIndex().ordinal();
         }
         return ClassIndex.NO_INDEX.ordinal();
     }
@@ -46,10 +47,11 @@ public abstract class CachingCallSite extends CallSite {
         return methodName;
     }
 
+    @Deprecated(since = "10.1.4.0")
     public final long getCachedMethodSerial() {
-        CacheEntry cache = this.cache;
-        if (cache != CacheEntry.NULL_CACHE) {
-            return cache.method.getSerialNumber();
+        SwitchPointCache cache = this.cache;
+        if (cache != SwitchPointCache.NULL_CACHE) {
+            return cache.method().getSerialNumber();
         }
         return -1;
     }
@@ -68,9 +70,9 @@ public abstract class CachingCallSite extends CallSite {
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject... args) {
         RubyClass selfType = getMetaClass(self);
         // This must be retrieved *once* to avoid racing with other threads.
-        CacheEntry cache = this.cache;
+        SwitchPointCache cache = this.cache;
         if (cache.typeOk(selfType)) {
-            return cache.method.call(context, self, cache.sourceModule, methodName, args);
+            return cache.method().call(context, self, cache.sourceModule(), methodName, args);
         }
         return cacheAndCall(context, caller, self, selfType, args);
     }
@@ -83,9 +85,9 @@ public abstract class CachingCallSite extends CallSite {
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject[] args, Block block) {
         RubyClass selfType = getMetaClass(self);
         // This must be retrieved *once* to avoid racing with other threads.
-        CacheEntry cache = this.cache;
+        SwitchPointCache cache = this.cache;
         if (cache.typeOk(selfType)) {
-            return cache.method.call(context, self, cache.sourceModule, methodName, args, block);
+            return cache.method().call(context, self, cache.sourceModule(), methodName, args, block);
         }
         return cacheAndCall(context, caller, self, selfType, args, block);
     }
@@ -186,9 +188,9 @@ public abstract class CachingCallSite extends CallSite {
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self) {
         RubyClass selfType = getMetaClass(self);
         // This must be retrieved *once* to avoid racing with other threads.
-        CacheEntry cache = this.cache;
+        SwitchPointCache cache = this.cache;
         if (cache.typeOk(selfType)) {
-            return cache.method.call(context, self, cache.sourceModule, methodName);
+            return cache.method().call(context, self, cache.sourceModule(), methodName);
         }
         return cacheAndCall(context, caller, self, selfType);
     }
@@ -201,9 +203,9 @@ public abstract class CachingCallSite extends CallSite {
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, Block block) {
         RubyClass selfType = getMetaClass(self);
         // This must be retrieved *once* to avoid racing with other threads.
-        CacheEntry cache = this.cache;
+        SwitchPointCache cache = this.cache;
         if (cache.typeOk(selfType)) {
-            return cache.method.call(context, self, cache.sourceModule, methodName, block);
+            return cache.method().call(context, self, cache.sourceModule(), methodName, block);
         }
         return cacheAndCall(context, caller, self, selfType, block);
     }
@@ -235,9 +237,9 @@ public abstract class CachingCallSite extends CallSite {
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject arg1) {
         RubyClass selfType = getMetaClass(self);
         // This must be retrieved *once* to avoid racing with other threads.
-        CacheEntry cache = this.cache;
+        SwitchPointCache cache = this.cache;
         if (cache.typeOk(selfType)) {
-            return cache.method.call(context, self, cache.sourceModule, methodName, arg1);
+            return cache.method().call(context, self, cache.sourceModule(), methodName, arg1);
         }
         return cacheAndCall(context, caller, self, selfType, arg1);
     }
@@ -250,9 +252,9 @@ public abstract class CachingCallSite extends CallSite {
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject arg1, Block block) {
         RubyClass selfType = getMetaClass(self);
         // This must be retrieved *once* to avoid racing with other threads.
-        CacheEntry cache = this.cache;
+        SwitchPointCache cache = this.cache;
         if (cache.typeOk(selfType)) {
-            return cache.method.call(context, self, cache.sourceModule, methodName, arg1, block);
+            return cache.method().call(context, self, cache.sourceModule(), methodName, arg1, block);
         }
         return cacheAndCall(context, caller, self, selfType, arg1, block);
     }
@@ -284,9 +286,9 @@ public abstract class CachingCallSite extends CallSite {
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject arg1, IRubyObject arg2) {
         RubyClass selfType = getMetaClass(self);
         // This must be retrieved *once* to avoid racing with other threads.
-        CacheEntry cache = this.cache;
+        SwitchPointCache cache = this.cache;
         if (cache.typeOk(selfType)) {
-            return cache.method.call(context, self, cache.sourceModule, methodName, arg1, arg2);
+            return cache.method().call(context, self, cache.sourceModule(), methodName, arg1, arg2);
         }
         return cacheAndCall(context, caller, self, selfType, arg1, arg2);
     }
@@ -299,9 +301,9 @@ public abstract class CachingCallSite extends CallSite {
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject arg1, IRubyObject arg2, Block block) {
         RubyClass selfType = getMetaClass(self);
         // This must be retrieved *once* to avoid racing with other threads.
-        CacheEntry cache = this.cache;
+        SwitchPointCache cache = this.cache;
         if (cache.typeOk(selfType)) {
-            return cache.method.call(context, self, cache.sourceModule, methodName, arg1, arg2, block);
+            return cache.method().call(context, self, cache.sourceModule(), methodName, arg1, arg2, block);
         }
         return cacheAndCall(context, caller, self, selfType, arg1, arg2, block);
     }
@@ -333,9 +335,9 @@ public abstract class CachingCallSite extends CallSite {
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject arg1, IRubyObject arg2, IRubyObject arg3) {
         RubyClass selfType = getMetaClass(self);
         // This must be retrieved *once* to avoid racing with other threads.
-        CacheEntry cache = this.cache;
+        SwitchPointCache cache = this.cache;
         if (cache.typeOk(selfType)) {
-            return cache.method.call(context, self, cache.sourceModule, methodName, arg1, arg2, arg3);
+            return cache.method().call(context, self, cache.sourceModule(), methodName, arg1, arg2, arg3);
         }
         return cacheAndCall(context, caller, self, selfType, arg1, arg2, arg3);
     }
@@ -348,9 +350,9 @@ public abstract class CachingCallSite extends CallSite {
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject arg1, IRubyObject arg2, IRubyObject arg3, Block block) {
         RubyClass selfType = getMetaClass(self);
         // This must be retrieved *once* to avoid racing with other threads.
-        CacheEntry cache = this.cache;
+        SwitchPointCache cache = this.cache;
         if (cache.typeOk(selfType)) {
-            return cache.method.call(context, self, cache.sourceModule, methodName, arg1, arg2, arg3, block);
+            return cache.method().call(context, self, cache.sourceModule(), methodName, arg1, arg2, arg3, block);
         }
         return cacheAndCall(context, caller, self, selfType, block, arg1, arg2, arg3);
     }
@@ -381,31 +383,31 @@ public abstract class CachingCallSite extends CallSite {
     public final CacheEntry retrieveCache(IRubyObject self) {
         RubyClass selfType = getMetaClass(self);
         // This must be retrieved *once* to avoid racing with other threads.
-        CacheEntry cache = this.cache;
+        SwitchPointCache cache = this.cache;
         if (cache.typeOk(selfType)) {
-            return cache;
+            return cache.cacheEntry();
         }
-        return cacheAndGet(self, selfType, methodName);
+        return cacheAndGet(self, selfType, methodName).cacheEntry();
     }
 
     // For use directly by classes (e.g. RubyClass) where the metaclass is the caller.
     public final CacheEntry retrieveCache(RubyClass selfType) {
         // This must be retrieved *once* to avoid racing with other threads.
-        CacheEntry cache = this.cache;
+        SwitchPointCache cache = this.cache;
         if (cache.typeOk(selfType)) {
-            return cache;
+            return cache.cacheEntry();
         }
-        return cacheAndGet(selfType, methodName);
+        return cacheAndGet(selfType, methodName).cacheEntry();
     }
 
     public boolean isBuiltin(IRubyObject self) {
         RubyClass selfType = getMetaClass(self);
         // This must be retrieved *once* to avoid racing with other threads.
-        CacheEntry cache = this.cache;
+        SwitchPointCache cache = this.cache;
         if (cache.typeOk(selfType)) {
-            return cache.method.isBuiltin();
+            return cache.method().isBuiltin();
         }
-        return cacheAndGet(self, selfType, methodName).method.isBuiltin(); // false for method.isUndefined()
+        return cacheAndGet(self, selfType, methodName).method().isBuiltin(); // false for method.isUndefined()
     }
 
     // For use directly by classes (e.g. RubyClass) where the metaclass is the caller.
@@ -413,76 +415,76 @@ public abstract class CachingCallSite extends CallSite {
         return retrieveCache(selfType).method.isBuiltin();
     }
 
-    private CacheEntry cacheAndGet(RubyClass selfType, String methodName) {
-        CacheEntry entry = selfType.searchWithCache(methodName);
-        if (!entry.method.isUndefined()) {
+    private SwitchPointCache cacheAndGet(RubyClass selfType, String methodName) {
+        SwitchPointCache entry = selfType.search(methodName);
+        if (!entry.method().isUndefined()) {
             this.cache = entry;
         }
         return entry;
     }
 
-    private CacheEntry cacheAndGet(IRubyObject self, RubyClass selfType, String methodName) {
-        CacheEntry entry = selfType.searchWithCache(methodName);
-        if (!entry.method.isUndefined()) entry = setCache(entry, self);
+    private SwitchPointCache cacheAndGet(IRubyObject self, RubyClass selfType, String methodName) {
+        SwitchPointCache entry = selfType.search(methodName);
+        if (!entry.method().isUndefined()) entry = setCache(entry, self);
         return entry;
     }
 
     protected IRubyObject cacheAndCall(ThreadContext context, IRubyObject caller, IRubyObject self, RubyClass selfType, IRubyObject[] args, Block block) {
-        CacheEntry entry = populateCacheEntry(caller, selfType, context, self);
-        return entry.method.call(context, self, entry.sourceModule, methodName, args, block);
+        SwitchPointCache entry = populateCacheEntry(caller, selfType, context, self);
+        return entry.method().call(context, self, entry.sourceModule(), methodName, args, block);
     }
 
     protected IRubyObject cacheAndCall(ThreadContext context, IRubyObject caller, IRubyObject self, RubyClass selfType, IRubyObject[] args) {
-        CacheEntry entry = populateCacheEntry(caller, selfType, context, self);
-        return entry.method.call(context, self, entry.sourceModule, methodName, args);
+        SwitchPointCache entry = populateCacheEntry(caller, selfType, context, self);
+        return entry.method().call(context, self, entry.sourceModule(), methodName, args);
     }
 
     protected IRubyObject cacheAndCall(ThreadContext context, IRubyObject caller, IRubyObject self, RubyClass selfType) {
-        CacheEntry entry = populateCacheEntry(caller, selfType, context, self);
-        return entry.method.call(context, self, entry.sourceModule, methodName);
+        SwitchPointCache entry = populateCacheEntry(caller, selfType, context, self);
+        return entry.method().call(context, self, entry.sourceModule(), methodName);
     }
 
     protected IRubyObject cacheAndCall(ThreadContext context, IRubyObject caller, IRubyObject self, RubyClass selfType, Block block) {
-        CacheEntry entry = populateCacheEntry(caller, selfType, context, self);
-        return entry.method.call(context, self, entry.sourceModule, methodName, block);
+        SwitchPointCache entry = populateCacheEntry(caller, selfType, context, self);
+        return entry.method().call(context, self, entry.sourceModule(), methodName, block);
     }
 
     protected IRubyObject cacheAndCall(ThreadContext context, IRubyObject caller, IRubyObject self, RubyClass selfType, IRubyObject arg) {
-        CacheEntry entry = populateCacheEntry(caller, selfType, context, self);
-        return entry.method.call(context, self, entry.sourceModule, methodName, arg);
+        SwitchPointCache entry = populateCacheEntry(caller, selfType, context, self);
+        return entry.method().call(context, self, entry.sourceModule(), methodName, arg);
     }
 
     protected IRubyObject cacheAndCall(ThreadContext context, IRubyObject caller, IRubyObject self, RubyClass selfType, IRubyObject arg, Block block) {
-        CacheEntry entry = populateCacheEntry(caller, selfType, context, self);
-        return entry.method.call(context, self, entry.sourceModule, methodName, arg, block);
+        SwitchPointCache entry = populateCacheEntry(caller, selfType, context, self);
+        return entry.method().call(context, self, entry.sourceModule(), methodName, arg, block);
     }
 
     protected IRubyObject cacheAndCall(ThreadContext context, IRubyObject caller, IRubyObject self, RubyClass selfType, IRubyObject arg1, IRubyObject arg2) {
-        CacheEntry entry = populateCacheEntry(caller, selfType, context, self);
-        return entry.method.call(context, self, entry.sourceModule, methodName, arg1, arg2);
+        SwitchPointCache entry = populateCacheEntry(caller, selfType, context, self);
+        return entry.method().call(context, self, entry.sourceModule(), methodName, arg1, arg2);
     }
 
     protected IRubyObject cacheAndCall(ThreadContext context, IRubyObject caller, IRubyObject self, RubyClass selfType, IRubyObject arg1, IRubyObject arg2, Block block) {
-        CacheEntry entry = populateCacheEntry(caller, selfType, context, self);
-        return entry.method.call(context, self, entry.sourceModule, methodName, arg1, arg2, block);
+        SwitchPointCache entry = populateCacheEntry(caller, selfType, context, self);
+        return entry.method().call(context, self, entry.sourceModule(), methodName, arg1, arg2, block);
     }
 
     protected IRubyObject cacheAndCall(ThreadContext context, IRubyObject caller, IRubyObject self, RubyClass selfType, IRubyObject arg1, IRubyObject arg2, IRubyObject arg3) {
-        CacheEntry entry = populateCacheEntry(caller, selfType, context, self);
-        return entry.method.call(context, self, entry.sourceModule, methodName, arg1, arg2, arg3);
+        SwitchPointCache entry = populateCacheEntry(caller, selfType, context, self);
+        return entry.method().call(context, self, entry.sourceModule(), methodName, arg1, arg2, arg3);
     }
 
     protected IRubyObject cacheAndCall(ThreadContext context, IRubyObject caller, IRubyObject self, RubyClass selfType, Block block, IRubyObject arg1, IRubyObject arg2, IRubyObject arg3) {
-        CacheEntry entry = populateCacheEntry(caller, selfType, context, self);
-        return entry.method.call(context, self, entry.sourceModule, methodName, arg1, arg2, arg3, block);
+        SwitchPointCache entry = populateCacheEntry(caller, selfType, context, self);
+        return entry.method().call(context, self, entry.sourceModule(), methodName, arg1, arg2, arg3, block);
     }
 
-    private CacheEntry populateCacheEntry(IRubyObject caller, RubyClass selfType, ThreadContext context, IRubyObject self) {
-        CacheEntry entry = selfType.searchWithCache(methodName);
-        DynamicMethod method = entry.method;
+    private SwitchPointCache populateCacheEntry(IRubyObject caller, RubyClass selfType, ThreadContext context, IRubyObject self) {
+        SwitchPointCache entry = selfType.search(methodName);
+        DynamicMethod method = entry.method();
 
         if (methodMissing(method, caller)) {
-            entry = Helpers.createMethodMissingEntry(context, selfType, callType, method.getVisibility(), entry.token, methodName);
+            entry = new SwitchPointCache(entry.switchPoints(), Helpers.createMethodMissingEntry(context, selfType, callType, method.getVisibility(), entry.token(), methodName));
         }
 
         entry = setCache(entry, self);
