@@ -311,7 +311,7 @@ public class MixedModeIRMethod extends AbstractIRMethod implements Compilable<Dy
         setCallCount(-1);
         newMethod.serialNumber = this.serialNumber;
         actualMethod = newMethod;
-        getImplementationClass().invalidateCacheDescendants(context);
+        getImplementationClass().invalidateMethodCache(context);
     }
 
     @Override

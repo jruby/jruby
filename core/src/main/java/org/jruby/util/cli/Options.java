@@ -40,6 +40,7 @@ import com.headius.options.Option;
 import org.jruby.RubyInstanceConfig;
 import org.jruby.RubyInstanceConfig.CheckpointMode;
 import org.jruby.compiler.ClassLoaderMode;
+import org.jruby.ir.targets.indy.CachingStrategy;
 import org.jruby.runtime.Constants;
 import org.jruby.util.KCode;
 import org.jruby.util.SafePropertyAccessor;
@@ -91,6 +92,7 @@ public class Options {
     public static final Option<Integer> INVOKEDYNAMIC_GLOBAL_MAXFAIL = integer(INVOKEDYNAMIC, "invokedynamic.global.maxfail", 100, "Maximum global cache failures after which to use slow path.");
     public static final Option<Boolean> INVOKEDYNAMIC_HANDLES = bool(INVOKEDYNAMIC, "invokedynamic.handles", false, "Use MethodHandles rather than generated code to bind Ruby methods.");
     public static final Option<Boolean> INVOKEDYNAMIC_YIELD = bool(INVOKEDYNAMIC, "invokedynamic.yield", true, "Bind yields directly using invokedynamic.");
+    public static final Option<CachingStrategy> INVOKEDYNAMIC_CACHING_STRATEGY = enumeration(INVOKEDYNAMIC, "invokedynamic.caching.strategy", CachingStrategy.class, CachingStrategy.CHAINED, "Strategy to use for indy method call caching.");
 
     // NOTE: -1 jit.threshold is way of having interpreter not promote full builds
     public static final Option<Integer> JIT_THRESHOLD = integer(JIT, "jit.threshold", Constants.JIT_THRESHOLD, "Set the JIT threshold to the specified method invocation count.");

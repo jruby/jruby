@@ -13,7 +13,7 @@ import static org.jruby.RubyBasicObject.getMetaClass;
  */
 abstract class BimorphicCallSite extends CachingCallSite {
 
-    protected CacheEntry secondaryCache = CacheEntry.NULL_CACHE;
+    protected SwitchPointCache secondaryCache = SwitchPointCache.NULL_CACHE;
 
     public BimorphicCallSite(String methodName) {
         this(methodName, CallType.NORMAL);
@@ -23,17 +23,17 @@ abstract class BimorphicCallSite extends CachingCallSite {
         super(methodName, callType);
     }
 
-    public final CacheEntry getSecondaryCache() {
+    public final SwitchPointCache getSecondaryCache() {
         return secondaryCache;
     }
 
-    protected CacheEntry setSecondaryCache(CacheEntry entry, IRubyObject self) {
+    protected SwitchPointCache setSecondaryCache(SwitchPointCache entry, IRubyObject self) {
         return secondaryCache = entry;
     }
 
-    public final CacheEntry retrieveSecondaryCache(IRubyObject self) {
+    public final SwitchPointCache retrieveSecondaryCache(IRubyObject self) {
         RubyClass selfType = getMetaClass(self);
-        CacheEntry cache = this.secondaryCache;
+        SwitchPointCache cache = this.secondaryCache;
         if (cache.typeOk(selfType)) {
             return cache;
         }
@@ -42,16 +42,16 @@ abstract class BimorphicCallSite extends CachingCallSite {
 
     public boolean isSecondaryBuiltin(IRubyObject self) {
         RubyClass selfType = getMetaClass(self);
-        CacheEntry cache = this.secondaryCache;
+        SwitchPointCache cache = this.secondaryCache;
         if (cache.typeOk(selfType)) {
-            return cache.method.isBuiltin();
+            return cache.method().isBuiltin();
         }
-        return cacheAndGetSecondary(self, selfType, methodName).method.isBuiltin(); // false for method.isUndefined()
+        return cacheAndGetSecondary(self, selfType, methodName).method().isBuiltin(); // false for method.isUndefined()
     }
 
-    private CacheEntry cacheAndGetSecondary(IRubyObject self, RubyClass selfType, String methodName) {
-        CacheEntry entry = selfType.searchWithCache(methodName);
-        if (!entry.method.isUndefined()) entry = setSecondaryCache(entry, self);
+    private SwitchPointCache cacheAndGetSecondary(IRubyObject self, RubyClass selfType, String methodName) {
+        SwitchPointCache entry = selfType.search(methodName);
+        if (!entry.method().isUndefined()) entry = setSecondaryCache(entry, self);
         return entry;
     }
 

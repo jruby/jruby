@@ -21,15 +21,15 @@ public class RespondToCallSite extends MonomorphicCallSite {
     private RubySymbol respondToNameSym;
 
     private static class RespondToTuple {
-        static final RespondToTuple NULL_CACHE = new RespondToTuple("", true, CacheEntry.NULL_CACHE, CacheEntry.NULL_CACHE);
+        static final RespondToTuple NULL_CACHE = new RespondToTuple("", true, SwitchPointCache.NULL_CACHE, SwitchPointCache.NULL_CACHE);
         public final String name;
         public final boolean checkVisibility;
-        public final CacheEntry respondToMethod;
-        public final CacheEntry entry;
+        public final SwitchPointCache respondToMethod;
+        public final SwitchPointCache entry;
         public final IRubyObject respondsTo;
         public final boolean respondsToBoolean;
         
-        public RespondToTuple(String name, boolean checkVisibility, CacheEntry respondToMethod, CacheEntry entry, IRubyObject respondsTo) {
+        public RespondToTuple(String name, boolean checkVisibility, SwitchPointCache respondToMethod, SwitchPointCache entry, IRubyObject respondsTo) {
             this.name = name;
             this.checkVisibility = checkVisibility;
             this.respondToMethod = respondToMethod;
@@ -38,7 +38,7 @@ public class RespondToCallSite extends MonomorphicCallSite {
             this.respondsToBoolean = respondsTo.isTrue();
         }
 
-        public RespondToTuple(String name, boolean checkVisibility, CacheEntry respondToMethod, CacheEntry entry) {
+        public RespondToTuple(String name, boolean checkVisibility, SwitchPointCache respondToMethod, SwitchPointCache entry) {
             this.name = name;
             this.checkVisibility = checkVisibility;
             this.respondToMethod = respondToMethod;
@@ -115,7 +115,7 @@ public class RespondToCallSite extends MonomorphicCallSite {
         RubyClass klass = getMetaClass(self);
         RespondToTuple tuple = respondToTuple; // only cached for the builtin respond_to?
         if (tuple.cacheOk(klass) && respondToName.equals(tuple.name) && tuple.checkVisibility) return tuple.respondsToBoolean;
-        if (klass.searchWithCache(methodName).method.isUndefined()) return Helpers.basicObjRespondsTo(context, klass, self, respondToName);
+        if (klass.search(methodName).method().isUndefined()) return Helpers.basicObjRespondsTo(context, klass, self, respondToName);
         // go through normal call logic, which will hit overridden cacheAndCall
         return super.call(context, caller, self, getRespondToNameSym(context)).isTrue();
     }
@@ -128,12 +128,12 @@ public class RespondToCallSite extends MonomorphicCallSite {
 
     @Override
     protected IRubyObject cacheAndCall(ThreadContext context, IRubyObject caller, IRubyObject self, RubyClass selfType, IRubyObject arg) {
-        CacheEntry entry = selfType.searchWithCache(methodName);
-        DynamicMethod method = entry.method;
+        SwitchPointCache entry = selfType.search(methodName);
+        DynamicMethod method = entry.method();
 
         if (methodMissing(method, caller)) {
-            entry = Helpers.createMethodMissingEntry(context, selfType, callType, method.getVisibility(), entry.token, methodName);
-            method = entry.method;
+            entry = new SwitchPointCache(entry.switchPoints(), Helpers.createMethodMissingEntry(context, selfType, callType, method.getVisibility(), entry.token(), methodName));
+            method = entry.method();
         }
 
         // alternate logic to cache the result of respond_to if it's the standard one
@@ -144,17 +144,17 @@ public class RespondToCallSite extends MonomorphicCallSite {
 
         // normal logic if it's not the builtin respond_to? method
         entry = setCache(entry, self); // cache = entry;
-        return method.call(context, self, entry.sourceModule, methodName, arg);
+        return method.call(context, self, entry.sourceModule(), methodName, arg);
     }
 
     @Override
     protected IRubyObject cacheAndCall(ThreadContext context, IRubyObject caller, IRubyObject self, RubyClass selfType, IRubyObject arg0, IRubyObject arg1) {
-        CacheEntry entry = selfType.searchWithCache(methodName);
-        DynamicMethod method = entry.method;
+        SwitchPointCache entry = selfType.search(methodName);
+        DynamicMethod method = entry.method();
 
         if (methodMissing(method, caller)) {
-            entry = Helpers.createMethodMissingEntry(context, selfType, callType, method.getVisibility(), entry.token, methodName);
-            method = entry.method;
+            entry = new SwitchPointCache(entry.switchPoints(), Helpers.createMethodMissingEntry(context, selfType, callType, method.getVisibility(), entry.token(), methodName));
+            method = entry.method();
         }
 
         // alternate logic to cache the result of respond_to if it's the standard one
@@ -165,25 +165,25 @@ public class RespondToCallSite extends MonomorphicCallSite {
 
         // normal logic if it's not the builtin respond_to? method
         entry = setCache(entry, self); // cache = entry;
-        return method.call(context, self, entry.sourceModule, methodName, arg0, arg1);
+        return method.call(context, self, entry.sourceModule(), methodName, arg0, arg1);
     }
 
-    private IRubyObject fastRespondTo(ThreadContext context, IRubyObject arg, CacheEntry entry, RubyClass selfType, boolean checkVisibility) {
+    private IRubyObject fastRespondTo(ThreadContext context, IRubyObject arg, SwitchPointCache entry, RubyClass selfType, boolean checkVisibility) {
         String id = checkID(context, arg).idString();
         RespondToTuple tuple = recacheRespondsTo(entry, id, selfType, checkVisibility, context);
 
         // only cache if it does respond_to? OR there's no custom respond_to_missing? logic
         if (tuple.respondsTo.isTrue() ||
-                selfType.searchWithCache("respond_to_missing?").method == context.runtime.getRespondToMissingMethod()) {
+                selfType.search("respond_to_missing?").method() == context.runtime.getRespondToMissingMethod()) {
             respondToTuple = tuple;
             return tuple.respondsTo;
         }
         return null;
     }
 
-    private static RespondToTuple recacheRespondsTo(CacheEntry respondToMethod, String newString, RubyClass klass, boolean checkVisibility, ThreadContext context) {
-        CacheEntry respondToLookupResult = klass.searchWithCache(newString);
-        boolean respondsTo = Helpers.respondsToMethod(respondToLookupResult.method, checkVisibility);
+    private static RespondToTuple recacheRespondsTo(SwitchPointCache respondToMethod, String newString, RubyClass klass, boolean checkVisibility, ThreadContext context) {
+        SwitchPointCache respondToLookupResult = klass.search(newString);
+        boolean respondsTo = Helpers.respondsToMethod(respondToLookupResult.method(), checkVisibility);
 
         return new RespondToTuple(newString, checkVisibility, respondToMethod, respondToLookupResult, asBoolean(context, respondsTo));
     }

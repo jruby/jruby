@@ -68,7 +68,7 @@ public class ArrayDerefInvokeSite extends NormalInvokeSite {
                     .invokeVirtual(MethodHandles.publicLookup(), "op_aref")
                     .handle();
 
-            updateInvocationTarget(mh, self, selfClass, method, switchPoint);
+            updateInvocationTarget(mh, self, selfClass, method, switchPoint, SwitchPoint::guardWithTest);
 
             return ((RubyHash) self).op_aref(context, args[0]);
         } else {
@@ -85,7 +85,7 @@ public class ArrayDerefInvokeSite extends NormalInvokeSite {
             // strdup for future calls
             mh = MethodHandles.filterArguments(mh, 3, STRDUP_FILTER);
 
-            updateInvocationTarget(mh, self, selfClass, entry.method, switchPoint);
+            updateInvocationTarget(mh, self, selfClass, entry.method, switchPoint, SwitchPoint::guardWithTest);
 
             return method.call(context, self, entry.sourceModule, methodName, args, block);
         }

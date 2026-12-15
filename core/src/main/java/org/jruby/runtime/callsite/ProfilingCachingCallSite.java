@@ -44,12 +44,12 @@ public class ProfilingCachingCallSite extends CachingCallSite {
         this.callSiteId = callSiteId;
     }
 
-    private void inlineCheck(ThreadContext context, IRubyObject self, CacheEntry cache) {
+    private void inlineCheck(ThreadContext context, IRubyObject self, SwitchPointCache cache) {
         // Either host has already failed to inline or the scope has decided this is not an elligble host for inlining.
         if (!hostScope.inliningAllowed()) return;
 
         // CompiledIRMethod* is not supported
-        boolean targetIsIR = cache.method instanceof AbstractIRMethod;
+        boolean targetIsIR = cache.method() instanceof AbstractIRMethod;
         boolean siteIsIR = hostScope.compilable != null;
 
         AbstractIRMethod targetMethod;
@@ -57,12 +57,12 @@ public class ProfilingCachingCallSite extends CachingCallSite {
             // Hope is that this will load ruby version and next inlineCheck use the ruby version instead.
             if (self instanceof RubyFixnum && "times".equals(methodName)) {
                 targetIsIR = true;
-                targetMethod = new MixedModeIRMethod(context.runtime.getIRManager().loadInternalMethod(context, self, "times"), cache.method.getVisibility(), cache.method.getImplementationClass());
+                targetMethod = new MixedModeIRMethod(context.runtime.getIRManager().loadInternalMethod(context, self, "times"), cache.method().getVisibility(), cache.method().getImplementationClass());
             } else {
                 targetMethod = null;
             }
         } else {
-            targetMethod = (AbstractIRMethod) cache.method;
+            targetMethod = (AbstractIRMethod) cache.method();
         }
 
         if (targetIsIR && siteIsIR) {
@@ -73,11 +73,11 @@ public class ProfilingCachingCallSite extends CachingCallSite {
             RubyModule metaClass = self.getMetaClass();
             AbstractIRMethod hostMethod = (AbstractIRMethod) hostScope.compilable;
             if (hostMethod instanceof InterpretedIRMethod) {
-                hostScope.inlineMethod(scopeToInline, metaClass, callSiteId, cache.token, false);
+                hostScope.inlineMethod(scopeToInline, metaClass, callSiteId, cache.token(), false);
             } else if (hostMethod instanceof MixedModeIRMethod) {
-                hostScope.inlineMethodJIT(scopeToInline, metaClass, callSiteId, cache.token, false);
+                hostScope.inlineMethodJIT(scopeToInline, metaClass, callSiteId, cache.token(), false);
             } else {
-                hostScope.inlineMethodCompiled(scopeToInline, metaClass, callSiteId, cache.token, false);
+                hostScope.inlineMethodCompiled(scopeToInline, metaClass, callSiteId, cache.token(), false);
             }
         }
     }
@@ -99,11 +99,11 @@ public class ProfilingCachingCallSite extends CachingCallSite {
     @Override
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject... args) {
         RubyClass selfType = getClass(self);
-        CacheEntry cache = this.cache;  // This must be retrieved *once* to avoid racing with other threads.
+        SwitchPointCache cache = this.cache;  // This must be retrieved *once* to avoid racing with other threads.
 
         if (cache.typeOk(selfType)) {
             if ((totalMonomorphicCalls.incrementAndGet() % IRManager.IR_INLINER_THRESHOLD) == 0) inlineCheck(context, self, cache);
-            return cache.method.call(context, self, cache.sourceModule, methodName, args);
+            return cache.method().call(context, self, cache.sourceModule(), methodName, args);
         } else {
             totalMonomorphicCalls.set(1);
             return cacheAndCall(context, caller, self, selfType, args);
@@ -112,11 +112,11 @@ public class ProfilingCachingCallSite extends CachingCallSite {
 
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject[] args, Block block) {
         RubyClass selfType = getClass(self);
-        CacheEntry cache = this.cache; // This must be retrieved *once* to avoid racing with other threads.
+        SwitchPointCache cache = this.cache; // This must be retrieved *once* to avoid racing with other threads.
 
         if (cache.typeOk(selfType)) {
             if ((totalMonomorphicCalls.incrementAndGet() % IRManager.IR_INLINER_THRESHOLD) == 0) inlineCheck(context, self, cache);
-            return cache.method.call(context, self, cache.sourceModule, methodName, args, block);
+            return cache.method().call(context, self, cache.sourceModule(), methodName, args, block);
         } else {
             totalMonomorphicCalls.set(1);
             return cacheAndCall(context, caller, self, selfType, args, block);
@@ -127,10 +127,10 @@ public class ProfilingCachingCallSite extends CachingCallSite {
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self) {
         RubyClass selfType = getClass(self);
         // This must be retrieved *once* to avoid racing with other threads.
-        CacheEntry cache = this.cache;
+        SwitchPointCache cache = this.cache;
         if (cache.typeOk(selfType)) {
             if ((totalMonomorphicCalls.incrementAndGet() % IRManager.IR_INLINER_THRESHOLD) == 0) inlineCheck(context, self, cache);
-            return cache.method.call(context, self, cache.sourceModule, methodName);
+            return cache.method().call(context, self, cache.sourceModule(), methodName);
         } else {
             totalMonomorphicCalls.set(1);
             return cacheAndCall(context, caller, self, selfType);
@@ -140,10 +140,10 @@ public class ProfilingCachingCallSite extends CachingCallSite {
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, Block block) {
         RubyClass selfType = getClass(self);
         // This must be retrieved *once* to avoid racing with other threads.
-        CacheEntry cache = this.cache;
+        SwitchPointCache cache = this.cache;
         if (cache.typeOk(selfType)) {
             if ((totalMonomorphicCalls.incrementAndGet() % IRManager.IR_INLINER_THRESHOLD) == 0) inlineCheck(context, self, cache);
-            return cache.method.call(context, self, cache.sourceModule, methodName, block);
+            return cache.method().call(context, self, cache.sourceModule(), methodName, block);
         } else {
             totalMonomorphicCalls.set(1);
             return cacheAndCall(context, caller, self, selfType, block);
@@ -154,10 +154,10 @@ public class ProfilingCachingCallSite extends CachingCallSite {
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject arg1) {
         RubyClass selfType = getClass(self);
         // This must be retrieved *once* to avoid racing with other threads.
-        CacheEntry cache = this.cache;
+        SwitchPointCache cache = this.cache;
         if (cache.typeOk(selfType)) {
             if ((totalMonomorphicCalls.incrementAndGet() % IRManager.IR_INLINER_THRESHOLD) == 0) inlineCheck(context, self, cache);
-            return cache.method.call(context, self, cache.sourceModule, methodName, arg1);
+            return cache.method().call(context, self, cache.sourceModule(), methodName, arg1);
         } else {
             totalMonomorphicCalls.set(1);
             return cacheAndCall(context, caller, self, selfType, arg1);
@@ -167,10 +167,10 @@ public class ProfilingCachingCallSite extends CachingCallSite {
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject arg1, Block block) {
         RubyClass selfType = getClass(self);
         // This must be retrieved *once* to avoid racing with other threads.
-        CacheEntry cache = this.cache;
+        SwitchPointCache cache = this.cache;
         if (cache.typeOk(selfType)) {
             if ((totalMonomorphicCalls.incrementAndGet() % IRManager.IR_INLINER_THRESHOLD) == 0) inlineCheck(context, self, cache);
-            return cache.method.call(context, self, cache.sourceModule, methodName, arg1, block);
+            return cache.method().call(context, self, cache.sourceModule(), methodName, arg1, block);
         } else {
             totalMonomorphicCalls.set(1);
             return cacheAndCall(context, caller, self, selfType, arg1, block);
@@ -181,10 +181,10 @@ public class ProfilingCachingCallSite extends CachingCallSite {
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject arg1, IRubyObject arg2) {
         RubyClass selfType = getClass(self);
         // This must be retrieved *once* to avoid racing with other threads.
-        CacheEntry cache = this.cache;
+        SwitchPointCache cache = this.cache;
         if (cache.typeOk(selfType)) {
             if ((totalMonomorphicCalls.incrementAndGet() % IRManager.IR_INLINER_THRESHOLD) == 0) inlineCheck(context, self, cache);
-            return cache.method.call(context, self, cache.sourceModule, methodName, arg1, arg2);
+            return cache.method().call(context, self, cache.sourceModule(), methodName, arg1, arg2);
         } else {
             totalMonomorphicCalls.set(1);
             return cacheAndCall(context, caller, self, selfType, arg1, arg2);
@@ -194,10 +194,10 @@ public class ProfilingCachingCallSite extends CachingCallSite {
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject arg1, IRubyObject arg2, Block block) {
         RubyClass selfType = getClass(self);
         // This must be retrieved *once* to avoid racing with other threads.
-        CacheEntry cache = this.cache;
+        SwitchPointCache cache = this.cache;
         if (cache.typeOk(selfType)) {
             if ((totalMonomorphicCalls.incrementAndGet() % IRManager.IR_INLINER_THRESHOLD) == 0) inlineCheck(context, self, cache);
-            return cache.method.call(context, self, cache.sourceModule, methodName, arg1, arg2, block);
+            return cache.method().call(context, self, cache.sourceModule(), methodName, arg1, arg2, block);
         } else {
             totalMonomorphicCalls.set(1);
             return cacheAndCall(context, caller, self, selfType, arg1, arg2, block);
@@ -208,10 +208,10 @@ public class ProfilingCachingCallSite extends CachingCallSite {
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject arg1, IRubyObject arg2, IRubyObject arg3) {
         RubyClass selfType = getClass(self);
         // This must be retrieved *once* to avoid racing with other threads.
-        CacheEntry cache = this.cache;
+        SwitchPointCache cache = this.cache;
         if (cache.typeOk(selfType)) {
             if ((totalMonomorphicCalls.incrementAndGet() % IRManager.IR_INLINER_THRESHOLD) == 0) inlineCheck(context, self, cache);
-            return cache.method.call(context, self, cache.sourceModule, methodName, arg1, arg2, arg3);
+            return cache.method().call(context, self, cache.sourceModule(), methodName, arg1, arg2, arg3);
         } else {
             totalMonomorphicCalls.set(1);
             return cacheAndCall(context, caller, self, selfType, arg1, arg2, arg3);
@@ -221,10 +221,10 @@ public class ProfilingCachingCallSite extends CachingCallSite {
     public IRubyObject call(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject arg1, IRubyObject arg2, IRubyObject arg3, Block block) {
         RubyClass selfType = getClass(self);
         // This must be retrieved *once* to avoid racing with other threads.
-        CacheEntry cache = this.cache;
+        SwitchPointCache cache = this.cache;
         if (cache.typeOk(selfType)) {
             if ((totalMonomorphicCalls.incrementAndGet() % IRManager.IR_INLINER_THRESHOLD) == 0) inlineCheck(context, self, cache);
-            return cache.method.call(context, self, cache.sourceModule, methodName, arg1, arg2, arg3, block);
+            return cache.method().call(context, self, cache.sourceModule(), methodName, arg1, arg2, arg3, block);
         } else {
             totalMonomorphicCalls.set(1);
             return cacheAndCall(context, caller, self, selfType, block, arg1, arg2, arg3);
