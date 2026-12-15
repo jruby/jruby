@@ -73,4 +73,10 @@ describe "File.extname" do
     File.extname('Имя.m4a').should == ".m4a"
   end
 
+  it "keeps the bytes and the encoding of the extension" do
+    File.extname("/in/x.c\xE9".b).should == ".c\xE9".b
+    File.extname("/in/x.c\xE9".dup.force_encoding(Encoding::UTF_8)).should == ".c\xE9".dup.force_encoding(Encoding::UTF_8)
+    File.extname("/in/x.c\xE9".dup.force_encoding(Encoding::ISO_8859_1)).encoding.should == Encoding::ISO_8859_1
+  end
+
 end

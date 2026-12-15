@@ -186,6 +186,11 @@ describe "File.basename" do
     basename.encoding.should == Encoding::Windows_1250
   end
 
+  it "keeps the bytes of a path that is not valid in its encoding" do
+    File.basename("/in/caf\xE9.csv".dup.force_encoding(Encoding::UTF_8)).should == "caf\xE9.csv".dup.force_encoding(Encoding::UTF_8)
+    File.basename("/in/caf\xE9.csv".b, ".csv").should == "caf\xE9".b
+  end
+
   it "returns a new unfrozen String" do
     exts = [nil, '.rb', '.*', '.txt']
     ['foo.rb','//', '/test/', 'test'].each do |example|
