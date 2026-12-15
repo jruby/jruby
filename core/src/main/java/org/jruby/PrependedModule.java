@@ -53,7 +53,8 @@ import org.jruby.runtime.builtin.IRubyObject;
 public class PrependedModule extends RubyClass implements DelegatedModule {
     private RubyModule origin;
 
-    public PrependedModule(Ruby runtime, RubyClass superClass, RubyModule prependedClass) {
+    @CRuby(value = "ensure_origin", file = "class.c", note = "origin setup before linking")
+    PrependedModule(Ruby runtime, RubyClass superClass, RubyModule prependedClass) {
         super(runtime, superClass, false);
         origin = prependedClass;
         this.metaClass = origin.metaClass;
@@ -66,9 +67,10 @@ public class PrependedModule extends RubyClass implements DelegatedModule {
     }
 
     /**
-     * Remove the methods from the original type, leaving them only on this holder. Call this
-     * after the holder is the original's superclass, so lookups always find the methods.
+     * Remove the methods from the original type and move refined methods back to it as markers.
+     * Call this after the holder is the original's superclass, so lookups always find the methods.
      */
+    @CRuby(value = "ensure_origin", file = "class.c", note = "clear original table, move refined methods")
     void takeOriginMethods() {
         // Volatile write: a lookup that sees no methods also sees the new superclass
         origin.methods = null;
