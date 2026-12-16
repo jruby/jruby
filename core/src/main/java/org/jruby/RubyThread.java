@@ -1252,18 +1252,8 @@ public class RubyThread extends RubyObject implements ExecutionContext {
         long timeoutMillis = Long.MAX_VALUE;
 
         if (!timeout.isNil()) {
-            // MRI behavior: value given in seconds; converted to Float; less
-            // than or equal to zero returns immediately; returns nil
-            timeoutMillis = (long) (1000 * toDouble(context, timeout));
-            if (timeoutMillis <= 0) {
-                // TODO: not sure that we should skip calling join() altogether.
-                // Thread.join() has some implications for Java Memory Model, etc.
-                if (threadImpl.isAlive()) {
-                    return context.nil;
-                } else {
-                    return this;
-                }
-            }
+            // seconds; zero or less does not wait, but still raises a dead thread's exception
+            timeoutMillis = Math.max(0, (long) (1000 * toDouble(context, timeout)));
         }
 
         return joinCommon(context, timeoutMillis);
@@ -1282,7 +1272,8 @@ public class RubyThread extends RubyObject implements ExecutionContext {
             // We need this loop in order to be able to "unblock" the
             // join call without actually calling interrupt.
             long start = System.currentTimeMillis();
-            while (true) {
+            // Thread.join(0) would wait forever
+            while (timeoutMillis > 0) {
                 currentThread.blockingThreadPoll(context);
                 threadImpl.join(timeToWait);
 
@@ -1299,7 +1290,9 @@ public class RubyThread extends RubyObject implements ExecutionContext {
             currentThread.exitSleep();
         }
 
-        final Throwable exception = this.exitingException;
+        // check liveness first: the exception is set before the thread is marked dead
+        final boolean alive = isAlive();
+        final Throwable exception = alive ? null : this.exitingException;
         if (exception != null) {
             context.setErrorInfo(exception instanceof RaiseException exc ?
                     exc.getException() : // Set $! in the current thread before exiting
@@ -1310,7 +1303,7 @@ public class RubyThread extends RubyObject implements ExecutionContext {
         // check events before leaving
         currentThread.pollThreadEvents(context);
 
-        return threadImpl.isAlive() ? context.nil : this;
+        return alive ? context.nil : this;
     }
 
     @JRubyMethod

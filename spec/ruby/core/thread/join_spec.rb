@@ -58,6 +58,16 @@ describe "Thread#join" do
     -> { t.join }.should raise_error(NotImplementedError)
   end
 
+  it "raises the exception of a finished thread when given a timeout of zero or less" do
+    t = Thread.new {
+      Thread.current.report_on_exception = false
+      raise NotImplementedError.new("Just kidding")
+    }
+    Thread.pass while t.alive?
+    -> { t.join(0) }.should raise_error(NotImplementedError)
+    -> { t.join(-1) }.should raise_error(NotImplementedError)
+  end
+
   it "returns the dead thread" do
     t = Thread.new { Thread.current.kill }
     t.join.should equal(t)
