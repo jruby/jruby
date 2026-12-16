@@ -1046,7 +1046,7 @@ public class RubyKernel {
 
         var exception = raise.getException();
 
-        exception.prepareBacktrace(context);
+        prepareBacktraceUnlessOmitted(context, exception, arg0);
         if (context.runtime.isDebug()) printExceptionSummary(context, exception);
         if (exception.getCause() == null && cause != exception) exception.setCause(cause);
 
@@ -1082,6 +1082,7 @@ public class RubyKernel {
         maybeRaiseJavaException(context, args, argc);
 
         RaiseException raise;
+        IRubyObject given = argc > 0 ? args[0] : null;
         switch (argc) {
             case 0:
                 IRubyObject lastException = globalVariables(context).get("$!");
@@ -1090,6 +1091,7 @@ public class RubyKernel {
                 } else {
                     // non RubyException value is allowed to be assigned as $!.
                     raise = ((RubyException) lastException).toThrowable();
+                    given = lastException;
                 }
                 break;
             case 1:
@@ -1110,11 +1112,20 @@ public class RubyKernel {
         }
 
         var exception = raise.getException();
-        exception.prepareBacktrace(context);
+        prepareBacktraceUnlessOmitted(context, exception, given);
         if (context.runtime.isDebug()) printExceptionSummary(context, exception);
         if (forceCause || argc > 0 && exception.getCause() == null && cause != exception) exception.setCause(cause);
 
         throw raise;
+    }
+
+    // An exception that raise created can go without a backtrace when no rescue uses it (`foo rescue nil`).
+    // An exception passed in may still be referenced, so it gets one, as in CRuby.
+    private static void prepareBacktraceUnlessOmitted(ThreadContext context, RubyException exception, IRubyObject given) {
+        boolean created = exception != given;
+        if (created && !context.exceptionRequiresBacktrace && exception instanceof RubyStandardError) return;
+
+        exception.prepareBacktrace(context);
     }
 
     private static void maybeRaiseJavaException(ThreadContext context, final IRubyObject[] args, final int argc) {
