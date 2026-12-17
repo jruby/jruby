@@ -230,7 +230,7 @@ public class PrependedModule extends RubyClass implements DelegatedModule {
         super.invalidateMethodCache(context);
 
         if (origin.isModule()) {
-            origin.invalidateMethodCache(context);
+            origin.switchPointInvalidator.invalidate();
         }
     }
 
