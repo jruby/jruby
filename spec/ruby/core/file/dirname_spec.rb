@@ -100,6 +100,13 @@ describe "File.dirname" do
     File.dirname(path).should == "dir"
   end
 
+  it "keeps the bytes and the encoding of the path" do
+    File.dirname("/in/caf\xE9/x.csv".b).should == "/in/caf\xE9".b
+    File.dirname("/in/caf\xE9/x.csv".b).encoding.should == Encoding::BINARY
+    File.dirname("/in/caf\xE9/a/x.csv".dup.force_encoding(Encoding::UTF_8), 2).should == "/in/caf\xE9".dup.force_encoding(Encoding::UTF_8)
+    File.dirname("/in/caf\xE9/x.csv".dup.force_encoding(Encoding::ISO_8859_1)).encoding.should == Encoding::ISO_8859_1
+  end
+
   platform_is_not :windows do
     it "ignores repeated leading / (edge cases on non-windows)" do
       File.dirname("/////foo/bar/").should == "/foo"

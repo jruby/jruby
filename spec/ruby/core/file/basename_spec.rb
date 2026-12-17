@@ -201,5 +201,14 @@ describe "File.basename" do
     File.basename(path).encoding.should == Encoding::EUC_JP
     File.basename(path, ".bar").encoding.should == Encoding::EUC_JP
     File.basename(path, ".bar".encode(Encoding::EUC_JP)).encoding.should == Encoding::EUC_JP
+
+    basename = File.basename('C:/Users/Scuby Pagrubý'.encode(Encoding::Windows_1250))
+    basename.should == 'Scuby Pagrubý'.encode(Encoding::Windows_1250)
+    basename.encoding.should == Encoding::Windows_1250
+  end
+
+  it "keeps the original bytes of the path" do
+    File.basename("/in/caf\xE9.csv".dup.force_encoding(Encoding::UTF_8)).should == "caf\xE9.csv".dup.force_encoding(Encoding::UTF_8)
+    File.basename("/in/caf\xE9.csv".b, ".csv").should == "caf\xE9".b
   end
 end

@@ -77,4 +77,10 @@ describe "File.extname" do
     path = "foo.bar".encode(Encoding::EUC_JP)
     File.extname(path).encoding.should == Encoding::EUC_JP
   end
+
+  it "keeps the original bytes of the path" do
+    File.extname("/in/x.c\xE9".b).should == ".c\xE9".b
+    File.extname("/in/x.c\xE9".dup.force_encoding(Encoding::UTF_8)).should == ".c\xE9".dup.force_encoding(Encoding::UTF_8)
+    File.extname("/in/x.c\xE9".dup.force_encoding(Encoding::ISO_8859_1)).encoding.should == Encoding::ISO_8859_1
+  end
 end
