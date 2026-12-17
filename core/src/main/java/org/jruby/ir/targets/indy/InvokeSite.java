@@ -25,7 +25,6 @@ import org.jruby.internal.runtime.methods.DynamicMethod;
 import org.jruby.internal.runtime.methods.HandleMethod;
 import org.jruby.internal.runtime.methods.MixedModeIRMethod;
 import org.jruby.internal.runtime.methods.NativeCallMethod;
-import org.jruby.internal.runtime.methods.PartialDelegatingMethod;
 import org.jruby.ir.JIT;
 import org.jruby.ir.runtime.IRRuntimeHelpers;
 import org.jruby.ir.targets.SiteTracker;
@@ -38,10 +37,9 @@ import org.jruby.runtime.CallType;
 import org.jruby.runtime.Helpers;
 import org.jruby.runtime.ObjectAllocator;
 import org.jruby.runtime.ThreadContext;
-import org.jruby.runtime.Visibility;
 import org.jruby.runtime.builtin.IRubyObject;
 import org.jruby.runtime.callsite.CacheEntry;
-import org.jruby.runtime.callsite.SwitchPointCache;
+import org.jruby.runtime.callsite.LookupCache;
 import org.jruby.runtime.invokedynamic.InvocationLinker;
 import org.jruby.runtime.invokedynamic.JRubyCallSite;
 import org.jruby.runtime.ivars.FieldVariableAccessor;
@@ -782,7 +780,7 @@ public abstract class InvokeSite extends MutableCallSite {
     public IRubyObject invoke(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject[] args, Block block) throws Throwable {
         RubyClass selfClass = pollAndGetClass(context, self);
         String id = methodName;
-        SwitchPointCache cache = strategy.acquireCache(selfClass, id);
+        LookupCache cache = strategy.acquireCache(selfClass, id);
         MethodHandle mh;
         boolean passSymbol = false;
 
@@ -805,7 +803,7 @@ public abstract class InvokeSite extends MutableCallSite {
     public IRubyObject invoke(ThreadContext context, IRubyObject self, IRubyObject[] args, Block block) throws Throwable {
         RubyClass selfClass = pollAndGetClass(context, self);
         String id = methodName;
-        SwitchPointCache cache = strategy.acquireCache(selfClass, id);
+        LookupCache cache = strategy.acquireCache(selfClass, id);
         MethodHandle mh;
         boolean passSymbol = false;
 
@@ -825,7 +823,7 @@ public abstract class InvokeSite extends MutableCallSite {
         return performIndirectCall(context, self, args, block, id, passSymbol, cache.cacheEntry());
     }
 
-    private SwitchPointCache methodMissingEntry(ThreadContext context, RubyClass selfClass, String methodName, SwitchPointCache cache) {
+    private LookupCache methodMissingEntry(ThreadContext context, RubyClass selfClass, String methodName, LookupCache cache) {
         // Test thresholds so we don't do this forever (#4596)
         if (testThresholds(selfClass) == CacheAction.FAIL) {
             logFail();

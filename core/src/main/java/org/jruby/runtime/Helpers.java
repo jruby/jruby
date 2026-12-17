@@ -74,7 +74,7 @@ import org.jruby.runtime.JavaSites.HelpersSites;
 import org.jruby.runtime.backtrace.BacktraceData;
 import org.jruby.runtime.builtin.IRubyObject;
 import org.jruby.runtime.callsite.CacheEntry;
-import org.jruby.runtime.callsite.SwitchPointCache;
+import org.jruby.runtime.callsite.LookupCache;
 import org.jruby.runtime.invokedynamic.MethodNames;
 import org.jruby.util.ArraySupport;
 import static org.jruby.util.BitPacker.pack;
@@ -206,7 +206,7 @@ public class Helpers {
             return selectInternalMM(runtime, visibility, callType);
         }
 
-        SwitchPointCache entry = selfClass.search("method_missing");
+        LookupCache entry = selfClass.cachedLookup("method_missing");
         DynamicMethod methodMissing = entry.method();
 
         if (methodMissing.isUndefined() || methodMissing.equals(runtime.getDefaultMethodMissing())) {
@@ -215,31 +215,31 @@ public class Helpers {
         return new MethodMissingWrapper(entry, visibility, callType);
     }
 
-    public static SwitchPointCache selectMethodMissingCache(ThreadContext context, RubyClass selfClass, SwitchPointCache cache, String name, CallType callType) {
+    public static LookupCache selectMethodMissingCache(ThreadContext context, RubyClass selfClass, LookupCache cache, String name, CallType callType) {
         final Ruby runtime = context.runtime;
 
         Visibility visibility = cache.cacheEntry().method.getVisibility();
 
         if (name.equals("method_missing")) {
             // use original lookup's SwitchPoints
-            return new SwitchPointCache(new CacheEntry(selectInternalMM(runtime, visibility, callType), selfClass, selfClass.getGeneration()), cache.switchPoints());
+            return new LookupCache(new CacheEntry(selectInternalMM(runtime, visibility, callType), selfClass, selfClass.getGeneration()), cache.switchPoints());
         }
 
-        SwitchPointCache entry = selfClass.search("method_missing");
+        LookupCache entry = selfClass.cachedLookup("method_missing");
         DynamicMethod methodMissing = entry.method();
 
         if (methodMissing.isUndefined()) {
             // use SwitchPoints up to the undefined entry for internal MM
-            return new SwitchPointCache(
+            return new LookupCache(
                     new CacheEntry(selectInternalMM(runtime, visibility, callType), selfClass, selfClass.getGeneration()),
                     Helpers.concat(cache.switchPoints(), SwitchPoint[]::new, entry.switchPoints()));
         } else if (methodMissing.equals(runtime.getDefaultMethodMissing())) {
             // no SwitchPoints for fallback m_m because those need to come from the original failed lookup
-            return new SwitchPointCache(new CacheEntry(selectInternalMM(runtime, visibility, callType), selfClass, selfClass.getGeneration()), cache.switchPoints());
+            return new LookupCache(new CacheEntry(selectInternalMM(runtime, visibility, callType), selfClass, selfClass.getGeneration()), cache.switchPoints());
         }
 
         // new SwitchPointCache with wrapper method
-        return new SwitchPointCache(
+        return new LookupCache(
                 new CacheEntry(new MethodMissingWrapper(entry, visibility, callType), entry.sourceModule(), entry.token()),
                 Helpers.concat(cache.switchPoints(), SwitchPoint[]::new, entry.switchPoints()));
     }
@@ -252,7 +252,7 @@ public class Helpers {
             return selectInternalMM(runtime, visibility, callType);
         }
 
-        SwitchPointCache entry = selfClass.search("method_missing");
+        LookupCache entry = selfClass.cachedLookup("method_missing");
         DynamicMethod methodMissing = entry.method();
 
         if (methodMissing.isUndefined() || methodMissing.equals(runtime.getDefaultMethodMissing())) {
@@ -901,12 +901,12 @@ public class Helpers {
      * Wraps the target method_missing implementation, passing the called method name as a leading symbol argument.
      */
     public static class MethodMissingWrapper extends DynamicMethod {
-        private final SwitchPointCache cache;
+        private final LookupCache cache;
         private final CallType lastCallStatus;
         private final Visibility lastVisibility;
         private RubySymbol lastName;
 
-        public MethodMissingWrapper(SwitchPointCache cache, Visibility lastVisibility, CallType lastCallStatus) {
+        public MethodMissingWrapper(LookupCache cache, Visibility lastVisibility, CallType lastCallStatus) {
             super(cache.method().getImplementationClass(), lastVisibility, cache.method().getName());
             this.cache = cache;
             this.lastCallStatus = lastCallStatus;

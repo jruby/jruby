@@ -357,7 +357,7 @@ public class JavaPackage extends RubyModule {
         }
 
         // The local method resolution logic. Overridden in IncludedModuleWrapper for recursion.
-        protected DynamicMethod searchMethodCommon2(String id, ArrayList<SwitchPoint> switchPoints) {
+        protected DynamicMethod findMethodForLookupCache(String id, ArrayList<SwitchPoint> switchPoints) {
             switchPoints.add(switchPointInvalidator.getSwitchPoint());
             return searchMethodCommon(id);
         }

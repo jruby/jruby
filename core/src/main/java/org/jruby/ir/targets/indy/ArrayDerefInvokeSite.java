@@ -14,7 +14,7 @@ import org.jruby.runtime.Block;
 import org.jruby.runtime.ThreadContext;
 import org.jruby.runtime.builtin.IRubyObject;
 import org.jruby.runtime.callsite.CacheEntry;
-import org.jruby.runtime.callsite.SwitchPointCache;
+import org.jruby.runtime.callsite.LookupCache;
 import org.jruby.util.cli.Options;
 import org.objectweb.asm.Handle;
 import org.objectweb.asm.Opcodes;
@@ -23,7 +23,6 @@ import java.lang.invoke.CallSite;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
-import java.lang.invoke.SwitchPoint;
 
 import static org.jruby.api.Access.hashClass;
 import static org.jruby.api.Create.dupString;
@@ -59,7 +58,7 @@ public class ArrayDerefInvokeSite extends NormalInvokeSite {
 
         MethodHandle mh;
 
-        SwitchPointCache cache = strategy.acquireCache(selfClass, methodName);
+        LookupCache cache = strategy.acquireCache(selfClass, methodName);
         CacheEntry entry = cache.cacheEntry();
         DynamicMethod method = entry.method;
 

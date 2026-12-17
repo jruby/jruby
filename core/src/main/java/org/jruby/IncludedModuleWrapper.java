@@ -90,7 +90,7 @@ public class IncludedModuleWrapper extends IncludedModule {
     }
 
     @Override
-    protected DynamicMethod searchMethodCommon2(String id, ArrayList<SwitchPoint> switchPoints) {
+    protected DynamicMethod findMethodForLookupCache(String id, ArrayList<SwitchPoint> switchPoints) {
         switchPoints.add(origin.switchPointInvalidator.getSwitchPoint());
         return searchMethodCommon(id);
     }

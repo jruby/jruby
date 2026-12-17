@@ -122,7 +122,7 @@ import org.jruby.runtime.backtrace.RubyStackTraceElement;
 import org.jruby.runtime.builtin.IRubyObject;
 import org.jruby.runtime.callsite.CacheEntry;
 import org.jruby.runtime.callsite.CachingCallSite;
-import org.jruby.runtime.callsite.SwitchPointCache;
+import org.jruby.runtime.callsite.LookupCache;
 import org.jruby.runtime.load.LoadService;
 import org.jruby.runtime.marshal.MarshalDumper;
 import org.jruby.runtime.marshal.MarshalLoader;
@@ -2080,25 +2080,23 @@ public class RubyModule extends RubyObject {
     }
 
     /**
-     * Search for the named method in this class and in superclasses, and if found return the CacheEntry representing
-     * the method and this class's serial number.
-     *
-     * MRI: method_entry_get
+     * Search for the named method in this class and in superclasses, and if found return a LookupCache suitable for
+     * caching and optimizing calls to that method.
      *
      * @param name the method name
-     * @return the CacheEntry corresponding to the method and this class's serial number
+     * @return the LookupCache corresponding to the method and any necessary validation state
      */
-    public final SwitchPointCache search(String name) {
-        return searchWithCacheAndRefinements2(name, null);
+    public final LookupCache cachedLookup(String name) {
+        return cachedLookupWithRefinements(name, null);
     }
 
     /**
-     * Search for the named method in this class and in superclasses applying refinements from the given scope. If
-     * found return the method; otherwise, return UndefinedMethod.
+     * Search for the named method in this class and in superclasses, applying refinements from the given scope, and if
+     * found return a LookupCache suitable for caching and optimizing calls to that method.
      *
      * @param name the method name
      * @param refinedScope the scope containing refinements to search
-     * @return the method or UndefinedMethod
+     * @return the LookupCache corresponding to the method and any necessary validation state
      */
     public CacheEntry searchWithRefinements(String name, StaticScope refinedScope) {
         return searchWithCacheAndRefinements(name, refinedScope);
@@ -2126,17 +2124,17 @@ public class RubyModule extends RubyObject {
     }
 
     @CRuby(value = "method_entry_resolve_refinement", file = "vm_method.c")
-    private SwitchPointCache searchWithCacheAndRefinements2(String id, StaticScope refinedScope) {
-        SwitchPointCache entry = cacheHit2(id);
-        if (entry == null) {
-            entry = searchWithCacheMiss2(getRuntime(), id);
+    private LookupCache cachedLookupWithRefinements(String id, StaticScope refinedScope) {
+        LookupCache cache = localCache(id);
+        if (cache == null) {
+            cache = lookupAfterCacheMiss(getRuntime(), id);
         }
 
-        if (entry.method().isRefined()) {
-            return searchRefinedMethod2(id, refinedScope, entry);
+        if (cache.method().isRefined()) {
+            return acquireRefinedLookupCache(id, refinedScope, cache);
         }
 
-        return entry;
+        return cache;
 
     }
 
@@ -2160,7 +2158,7 @@ public class RubyModule extends RubyObject {
         return resolveRefinedMethod(null, entry, id);
     }
 
-    private SwitchPointCache searchRefinedMethod2(String id, StaticScope refinedScope, SwitchPointCache entry) {
+    private LookupCache acquireRefinedLookupCache(String id, StaticScope refinedScope, LookupCache entry) {
         // FIXME: We walk up scopes to look for refinements, while MRI seems to copy from parent to child on push
         // CON: Walk improved to only walk up to nearest refined scope, since methods/classes/modules will copy parent's
         for (; refinedScope != null; refinedScope = refinedScope.getEnclosingScope()) {
@@ -2169,7 +2167,7 @@ public class RubyModule extends RubyObject {
 
             if (overlay == null) continue;
 
-            SwitchPointCache maybeEntry = resolveRefinedMethod2(overlay, entry, id);
+            LookupCache maybeEntry = resolveRefinedMethod2(overlay, entry, id);
 
             if (maybeEntry.method().isUndefined()) continue;
 
@@ -2204,7 +2202,7 @@ public class RubyModule extends RubyObject {
     }
 
     // MRI: refined_method_original_method_entry
-    private SwitchPointCache refinedMethodOriginalMethodEntry2(RubyModule overlay, String id, SwitchPointCache entry) {
+    private LookupCache refinedMethodOriginalMethodEntry2(RubyModule overlay, String id, LookupCache entry) {
         RubyModule superClass;
 
         DynamicMethod method = entry.method();
@@ -2217,14 +2215,14 @@ public class RubyModule extends RubyObject {
         SwitchPoint[] partialSwitchPoints = entry.switchPoints();
         if (method instanceof RefinedWrapper){
             // original without refined flag
-            return new SwitchPointCache(cacheEntryFactory.newCacheEntry(id, ((RefinedWrapper) method).getWrapped(), entry.sourceModule(), entry.token()), partialSwitchPoints);
+            return new LookupCache(cacheEntryFactory.newCacheEntry(id, ((RefinedWrapper) method).getWrapped(), entry.sourceModule(), entry.token()), partialSwitchPoints);
         } else if ((superClass = entry.sourceModule().getSuperClass()) == null) {
             // marker with no scope and no super, no method
-            return SwitchPointCache.NULL_CACHE;
+            return LookupCache.NULL_CACHE;
         } else {
             // marker with no scope available, find super method
             // FIXME: this and related refined-method lookup logic does not properly gather SwitchPoint from all places
-            return resolveRefinedMethod2(overlay, superClass.search(id), id);
+            return resolveRefinedMethod2(overlay, superClass.cachedLookup(id), id);
         }
     }
 
@@ -2254,7 +2252,7 @@ public class RubyModule extends RubyObject {
     }
 
     /**
-     * Search through this module and supermodules for method definitions after {@link RubyModule#cacheHit(String)}
+     * Search through this module and supermodules for method definitions after {@link RubyModule#localCache(String)}
      * failed to return a result. Cache superclass definitions in this class.
      *
      * MRI: method_entry_get_without_cache
@@ -2262,11 +2260,11 @@ public class RubyModule extends RubyObject {
      * @param id The name of the method to search for
      * @return The method, or UndefinedMethod if not found
      */
-    private SwitchPointCache searchWithCacheMiss2(Ruby runtime, final String id) {
-        SwitchPointCache methodEntry = searchMethodEntryInner2(id);
+    private LookupCache lookupAfterCacheMiss(Ruby runtime, final String id) {
+        LookupCache methodEntry = acquireLookupCache(id);
 
         if (!runtime.isBooting()) {
-            addToCache2(id, methodEntry);
+            updateLocalCache(id, methodEntry);
         }
 
         return methodEntry;
@@ -2294,13 +2292,13 @@ public class RubyModule extends RubyObject {
         return myCachedMethods;
     }
 
-    protected final Map<String, SwitchPointCache> getSwitchPointCachedMethods() {
-        Map<String, SwitchPointCache> switchPointCachedMethods = this.switchPointCachedMethods;
+    protected final Map<String, LookupCache> getSwitchPointCachedMethods() {
+        Map<String, LookupCache> switchPointCachedMethods = this.switchPointCachedMethods;
         return switchPointCachedMethods == null ? Collections.EMPTY_MAP : switchPointCachedMethods;
     }
 
-    private final Map<String, SwitchPointCache> getSwitchPointCachedMethodsForWrite() {
-        Map<String, SwitchPointCache> myCachedMethods = this.switchPointCachedMethods;
+    private final Map<String, LookupCache> getSwitchPointCachedMethodsForWrite() {
+        Map<String, LookupCache> myCachedMethods = this.switchPointCachedMethods;
         if (myCachedMethods == null) {
             // concurrent creation of this map does not impact behavior
             myCachedMethods = this.switchPointCachedMethods = new ConcurrentHashMap<>(0, 0.75f, 1);
@@ -2320,8 +2318,8 @@ public class RubyModule extends RubyObject {
         return null;
     }
 
-    private SwitchPointCache cacheHit2(String name) {
-        SwitchPointCache cache = getSwitchPointCachedMethods().get(name);
+    private LookupCache localCache(String name) {
+        LookupCache cache = getSwitchPointCachedMethods().get(name);
 
         return cache != null && cache.isValid() ? cache : null;
     }
@@ -2459,7 +2457,7 @@ public class RubyModule extends RubyObject {
         return entry;
     }
 
-    protected SwitchPointCache addToCache2(String id, SwitchPointCache entry) {
+    protected LookupCache updateLocalCache(String id, LookupCache entry) {
         getMethodLocation().getSwitchPointCachedMethodsForWrite().put(id, entry);
 
         return entry;
@@ -2493,23 +2491,23 @@ public class RubyModule extends RubyObject {
         return null;
     }
 
-    public SwitchPointCache searchMethodEntryInner2(String id) {
+    public LookupCache acquireLookupCache(String id) {
         int token = generation;
-        ArrayList<SwitchPoint> switchPoints = new ArrayList<>();
+        var switchPoints = new ArrayList<SwitchPoint>();
         // This flattens some of the recursion that would be otherwise be necessary.
         // Used to recurse up the class hierarchy which got messy with prepend.
         for (RubyModule module = this; module != null; module = module.getSuperClass()) {
             // Only recurs if module is an IncludedModuleWrapper.
             // This way only the recursion needs to be handled differently on
             // IncludedModuleWrapper.
-            DynamicMethod method = module.searchMethodCommon2(id, switchPoints);
+            DynamicMethod method = module.findMethodForLookupCache(id, switchPoints);
             if (method != null) {
                 if (method.isNull()) break; // return null entry below to trigger method_missing
-                return new SwitchPointCache(cacheEntryFactory.newCacheEntry(id, method, module, token), switchPoints.toArray(SwitchPoint[]::new));
+                return new LookupCache(cacheEntryFactory.newCacheEntry(id, method, module, token), switchPoints.toArray(SwitchPoint[]::new));
             }
         }
         // No method found, return undefined with gathered SwitchPoints
-        return new SwitchPointCache(CacheEntry.NULL_CACHE, switchPoints.toArray(SwitchPoint[]::new));
+        return new LookupCache(CacheEntry.NULL_CACHE, switchPoints.toArray(SwitchPoint[]::new));
     }
 
     @CRuby(value = "resolve_refined_method", file = "vm_method.c")
@@ -2534,7 +2532,7 @@ public class RubyModule extends RubyObject {
     }
 
     @CRuby(value = "resolve_refined_method", file = "vm_method.c")
-    public SwitchPointCache resolveRefinedMethod2(RubyModule overlay, SwitchPointCache entry, String id) {
+    public LookupCache resolveRefinedMethod2(RubyModule overlay, LookupCache entry, String id) {
         if (entry != null && entry.method().isRefined()) {
             // Check for refinements in the given scope
             RubyModule refinement = findRefinement(overlay, entry.method().getDefinedClass());
@@ -2542,7 +2540,7 @@ public class RubyModule extends RubyObject {
             if (refinement == null) {
                 return refinedMethodOriginalMethodEntry2(overlay, id, entry);
             } else {
-                SwitchPointCache tmpEntry = refinement.search(id);
+                LookupCache tmpEntry = refinement.cachedLookup(id);
                 if (!tmpEntry.method().isRefined()) {
                     return tmpEntry;
                 } else {
@@ -2569,7 +2567,7 @@ public class RubyModule extends RubyObject {
     }
 
     // The local method resolution logic. Overridden in IncludedModuleWrapper for recursion.
-    protected DynamicMethod searchMethodCommon2(String id, ArrayList<SwitchPoint> switchPoints) {
+    protected DynamicMethod findMethodForLookupCache(String id, List<SwitchPoint> switchPoints) {
         switchPoints.add(switchPointInvalidator.getSwitchPoint());
         return searchMethodCommon(id);
     }
@@ -7173,7 +7171,7 @@ public class RubyModule extends RubyObject {
     protected volatile Map<String, DynamicMethod> methods;
     private static final VarHandle METHODS_HANDLE;
     protected Map<String, CacheEntry> cachedMethods;
-    protected Map<String, SwitchPointCache> switchPointCachedMethods;
+    protected Map<String, LookupCache> switchPointCachedMethods;
     protected int generation;
     protected Integer generationObject;
 
