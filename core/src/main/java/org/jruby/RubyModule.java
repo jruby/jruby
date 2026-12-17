@@ -2221,7 +2221,7 @@ public class RubyModule extends RubyObject {
             SwitchPoint[] newSwitchPoints = new SwitchPoint[refinementSwitchPoints.size() + entry.switchPoints().length];
             refinementSwitchPoints.toArray(newSwitchPoints);
             System.arraycopy(entry.switchPoints(), 0, newSwitchPoints, refinementSwitchPoints.size(), entry.switchPoints().length);
-            return new SwitchPointCache(newSwitchPoints, cacheEntryFactory.newCacheEntry(id, ((RefinedWrapper) method).getWrapped(), entry.sourceModule(), entry.token()));
+            return new SwitchPointCache(cacheEntryFactory.newCacheEntry(id, ((RefinedWrapper) method).getWrapped(), entry.sourceModule(), entry.token()), newSwitchPoints);
         } else if ((superClass = entry.sourceModule().getSuperClass()) == null) {
             // marker with no scope and no super, no method
             return SwitchPointCache.NULL_CACHE;
@@ -2511,11 +2511,11 @@ public class RubyModule extends RubyObject {
             DynamicMethod method = module.searchMethodCommon2(id, switchPoints);
             if (method != null) {
                 if (method.isNull()) break; // return null entry below to trigger method_missing
-                return new SwitchPointCache(switchPoints.toArray(SwitchPoint[]::new), cacheEntryFactory.newCacheEntry(id, method, module, token));
+                return new SwitchPointCache(cacheEntryFactory.newCacheEntry(id, method, module, token), switchPoints.toArray(SwitchPoint[]::new));
             }
         }
         // No method found, return undefined with gathered SwitchPoints
-        return new SwitchPointCache(switchPoints.toArray(SwitchPoint[]::new), CacheEntry.NULL_CACHE);
+        return new SwitchPointCache(CacheEntry.NULL_CACHE, switchPoints.toArray(SwitchPoint[]::new));
     }
 
     @CRuby(value = "resolve_refined_method", file = "vm_method.c")
