@@ -85,7 +85,7 @@ public class ArrayDerefInvokeSite extends NormalInvokeSite {
                 return callMethodMissing(entry, visibilityCallType, context, self, selfClass, methodName, args, block);
             }
 
-            mh = getHandle(context, self, entry);
+            mh = getHandle(context, self, args, entry);
             // strdup for future calls
             mh = MethodHandles.filterArguments(mh, 3, STRDUP_FILTER);
 
