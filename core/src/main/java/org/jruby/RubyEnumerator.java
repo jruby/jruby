@@ -269,17 +269,23 @@ public class RubyEnumerator extends RubyObject implements java.util.Iterator<Obj
         return initializeWithSize(context, size, block);
     }
 
-    private static void checkSize(ThreadContext context, IRubyObject size) {
-        if (size != null &&
-                !(size.isNil() || size.respondsTo("call")) &&
-                !(size instanceof RubyFloat && ((RubyFloat) size).value == Float.POSITIVE_INFINITY) &&
-                !(size instanceof RubyInteger)) {
-            throw typeError(context, size, "Integer");
+    // MRI: convert_to_feasible_size_value, any other size is converted with to_int
+    private static IRubyObject convertSize(ThreadContext context, IRubyObject size) {
+        if (size == null || size.isNil() || size.respondsTo("call") ||
+                (size instanceof RubyFloat && ((RubyFloat) size).value == Float.POSITIVE_INFINITY)) {
+            return size;
         }
+        return toInteger(context, size);
+    }
+
+    // Used by Enumerator::Lazy#initialize, which keeps the size as given like MRI lazy_initialize
+    @JRubyMethod(name = "__set_size__", visibility = PRIVATE)
+    public IRubyObject __set_size__(IRubyObject size) {
+        return this.size = size;
     }
 
     private IRubyObject initializeWithSize(ThreadContext context, IRubyObject size, Block block) {
-        checkSize(context, size);
+        size = convertSize(context, size);
 
         IRubyObject object = context.runtime.getGenerator().newInstance(context, NULL_ARRAY, block);
         IRubyObject method = asSymbol(context, "each");
