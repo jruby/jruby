@@ -13,6 +13,11 @@ describe "Math.cosh" do
     Math.cosh(-2.99).should be_close(9.96798496414416, TOLERANCE)
   end
 
+  it "returns a finite Float when the result is within the Float range" do
+    Math.cosh(710.0).should be_close(1.1169973830808557e+308, 1.0e+295)
+    Math.cosh(-710.0).should be_close(1.1169973830808557e+308, 1.0e+295)
+  end
+
   it "raises a TypeError if the argument cannot be coerced with Float()" do
     -> { Math.cosh("test") }.should raise_error(TypeError)
   end

@@ -388,6 +388,11 @@ describe "String#dump" do
     "\u{876}".encode('utf-16le').dump.should.end_with?(".force_encoding(\"UTF-16LE\")")
   end
 
+  it "includes .dup before .force_encoding(name) if the encoding isn't ASCII compatible" do
+    "\u{876}".encode('utf-16be').dump.should == '"\\bv".dup.force_encoding("UTF-16BE")'
+    "\u{876}".encode('utf-16le').dump.should == '"v\\b".dup.force_encoding("UTF-16LE")'
+  end
+
   it "returns a String in the same encoding as self" do
     "foo".encode("ISO-8859-1").dump.encoding.should == Encoding::ISO_8859_1
     "foo".encode('windows-1251').dump.encoding.should == Encoding::Windows_1251

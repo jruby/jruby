@@ -126,16 +126,12 @@ public class RubyMath {
 
     @JRubyMethod(name = "cosh", module = true, visibility = Visibility.PRIVATE)
     public static RubyFloat cosh(ThreadContext context, IRubyObject recv, IRubyObject x) {
-        double value = toDouble(context, x);
-        
-        return asFloat(context, (Math.exp(value) + Math.exp(-value)) / 2.0);
+        return asFloat(context, Math.cosh(toDouble(context, x)));
     }
 
     @JRubyMethod(name = "sinh", module = true, visibility = Visibility.PRIVATE)
     public static RubyFloat sinh(ThreadContext context, IRubyObject recv, IRubyObject x) {
-        double value = toDouble(context, x);
-        
-        return asFloat(context, (Math.exp(value) - Math.exp(-value)) / 2.0);
+        return asFloat(context, Math.sinh(toDouble(context, x)));
     }
 
     @JRubyMethod(name = "tanh", module = true, visibility = Visibility.PRIVATE)
