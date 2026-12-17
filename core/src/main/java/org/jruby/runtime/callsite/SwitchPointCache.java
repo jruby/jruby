@@ -24,4 +24,11 @@ public record SwitchPointCache(CacheEntry cacheEntry, SwitchPoint... switchPoint
     public int token() {
         return cacheEntry.token;
     }
+
+    public boolean isValid() {
+        for (SwitchPoint switchPoint : switchPoints) {
+            if (switchPoint.hasBeenInvalidated()) return false;
+        }
+        return true;
+    }
 }

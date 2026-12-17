@@ -2324,15 +2324,9 @@ public class RubyModule extends RubyObject {
     }
 
     private SwitchPointCache cacheHit2(String name) {
-        SwitchPointCache cacheEntry = getMethodLocation().getSwitchPointCachedMethods().get(name);
+        SwitchPointCache cache = getSwitchPointCachedMethods().get(name);
 
-        if (cacheEntry != null) {
-            if (cacheEntry.token() == getGeneration()) {
-                return cacheEntry;
-            }
-        }
-
-        return null;
+        return cache.isValid() ? cache : null;
     }
 
     private void invalidateConstantCacheForModuleInclusion(ThreadContext context, RubyModule module) {
