@@ -91,9 +91,8 @@ public class IncludedModuleWrapper extends IncludedModule {
 
     @Override
     protected DynamicMethod searchMethodCommon2(String id, ArrayList<SwitchPoint> switchPoints) {
-        DynamicMethod method = super.searchMethodCommon2(id, switchPoints);
         switchPoints.add(origin.switchPointInvalidator.getSwitchPoint());
-        return method;
+        return searchMethodCommon(id);
     }
 
     @Override
