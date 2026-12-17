@@ -14,6 +14,8 @@ import org.jruby.runtime.Block;
 import org.jruby.runtime.ThreadContext;
 import org.jruby.runtime.builtin.IRubyObject;
 import org.jruby.runtime.callsite.CacheEntry;
+import org.jruby.runtime.callsite.SwitchPointCache;
+import org.jruby.util.cli.Options;
 import org.objectweb.asm.Handle;
 import org.objectweb.asm.Opcodes;
 
@@ -32,6 +34,9 @@ import static org.jruby.util.CodegenUtils.sig;
 * Created by headius on 10/23/14.
 */
 public class ArrayDerefInvokeSite extends NormalInvokeSite {
+
+    private static final CachingStrategy strategy = Options.INVOKEDYNAMIC_CACHING_STRATEGY.load();
+
     public ArrayDerefInvokeSite(MethodType type, String file, int line) {
         super(type, "[]", false, 0, file, line);
     }
@@ -54,8 +59,8 @@ public class ArrayDerefInvokeSite extends NormalInvokeSite {
 
         MethodHandle mh;
 
-        SwitchPoint switchPoint = (SwitchPoint) selfClass.getInvalidator().getData();
-        CacheEntry entry = selfClass.searchWithCache(methodName);
+        SwitchPointCache cache = strategy.acquireCache(selfClass, methodName);
+        CacheEntry entry = cache.cacheEntry();
         DynamicMethod method = entry.method;
 
         if (method.isBuiltin() &&
@@ -68,7 +73,7 @@ public class ArrayDerefInvokeSite extends NormalInvokeSite {
                     .invokeVirtual(MethodHandles.publicLookup(), "op_aref")
                     .handle();
 
-            updateInvocationTarget(mh, self, selfClass, method, switchPoint);
+            updateInvocationTarget(mh, self, selfClass, method, cache.switchPoints());
 
             return ((RubyHash) self).op_aref(context, args[0]);
         } else {
@@ -85,7 +90,7 @@ public class ArrayDerefInvokeSite extends NormalInvokeSite {
             // strdup for future calls
             mh = MethodHandles.filterArguments(mh, 3, STRDUP_FILTER);
 
-            updateInvocationTarget(mh, self, selfClass, entry.method, switchPoint);
+            updateInvocationTarget(mh, self, selfClass, entry.method, cache.switchPoints());
 
             return method.call(context, self, entry.sourceModule, methodName, args, block);
         }
