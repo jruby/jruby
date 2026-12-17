@@ -482,7 +482,8 @@ public class RubyFile extends RubyIO implements EncodingCapable {
 
         RubyString origString = get_path(context, path);
         Encoding origEncoding = origString.getEncoding();
-        String name = origString.toString();
+        boolean byBytes = scanPathBytes(origEncoding);
+        String name = pathChars(origString);
 
         // uri-like paths without parent directory
         if (name.endsWith(".jar!/") || ROOT_PATTERN.matcher(name).matches()) return (RubyString) path;
@@ -494,7 +495,8 @@ public class RubyFile extends RubyIO implements EncodingCapable {
                 case 2:
                     return RubyString.newEmptyString(context.runtime, origString.getEncoding());
                 case 3:
-                    return newString(context, RubyString.encodeBytelist(name.substring(2), origEncoding));
+                    return byBytes ? pathResult(context, name.substring(2), origString) :
+                            newString(context, RubyString.encodeBytelist(name.substring(2), origEncoding));
                 default:
                     switch (name.charAt(2)) {
                     case '/', '\\':
@@ -536,7 +538,8 @@ public class RubyFile extends RubyIO implements EncodingCapable {
         }
 
         if (ext != null) {
-            final String extStr = RubyString.stringValue(ext).toString();
+            RubyString extString = RubyString.stringValue(ext);
+            final String extStr = byBytes && scanPathBytes(extString.getEncoding()) ? pathChars(extString) : extString.toString();
             if (".*".equals(extStr)) {
                 int[] extname = findExtname(name);
                 if (extname[1] > 0) name = name.substring(0, extname[0]);
@@ -545,7 +548,7 @@ public class RubyFile extends RubyIO implements EncodingCapable {
             }
         }
 
-        return newString(context, RubyString.encodeBytelist(name, origEncoding));
+        return byBytes ? pathResult(context, name, origString) : newString(context, RubyString.encodeBytelist(name, origEncoding));
     }
 
     private static int getSeparatorChar(ThreadContext context, final RubyClass File) {
@@ -610,7 +613,28 @@ public class RubyFile extends RubyIO implements EncodingCapable {
     }
 
     private static RubyString dirnameCommon(ThreadContext context, RubyString filename, int level) {
-        return newString(context, dirname(context, filename.asJavaString(), level));
+        return pathResult(context, dirname(context, pathChars(filename), level), filename);
+    }
+
+    // In UTF-8 and single byte encodings a separator or '.' byte is never part of a multibyte character, so
+    // the path can be read byte by byte, one char per byte, and bytes that aren't valid in the encoding survive.
+    private static boolean scanPathBytes(Encoding enc) {
+        return enc.isUTF8() || enc.maxLength() == 1;
+    }
+
+    private static String pathChars(RubyString path) {
+        ByteList bytes = path.getByteList();
+        if (!scanPathBytes(bytes.getEncoding())) return path.asJavaString();
+
+        return new String(bytes.unsafeBytes(), bytes.begin(), bytes.realSize(), StandardCharsets.ISO_8859_1);
+    }
+
+    // turns the chars from pathChars back into a string with the original bytes and encoding
+    private static RubyString pathResult(ThreadContext context, String chars, RubyString original) {
+        Encoding enc = original.getEncoding();
+        if (!scanPathBytes(enc)) return newString(context, chars);
+
+        return RubyString.newString(context.runtime, new ByteList(chars.getBytes(StandardCharsets.ISO_8859_1), enc, false));
     }
 
     static final Pattern PROTOCOL_PATTERN = Pattern.compile(URI_PREFIX_STRING + ".*");
@@ -759,12 +783,12 @@ public class RubyFile extends RubyIO implements EncodingCapable {
     @JRubyMethod(meta = true)
     public static IRubyObject extname(ThreadContext context, IRubyObject recv, IRubyObject arg) {
         RubyString base = basename(context, recv, arg);
-        String name = base.toString();
-        int[] extname = findExtname(name);
+        String filename = pathChars(base);
+        int[] extname = findExtname(filename);
 
         if (extname[1] == 0) return newEmptyString(context);
 
-        return newString(context, RubyString.encodeBytelist(name.substring(extname[0], extname[0] + extname[1]), base.getEncoding()));
+        return pathResult(context, filename.substring(extname[0], extname[0] + extname[1]), base);
     }
 
     /**

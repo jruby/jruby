@@ -10,7 +10,7 @@ describe :random_bytes, shared: true do
   it "raises an ArgumentError on a negative size" do
     -> {
       @object.send(@method, -1)
-    }.should raise_error(ArgumentError)
+    }.should.raise(ArgumentError)
   end
 
   it "returns a binary String" do

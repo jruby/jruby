@@ -100,10 +100,10 @@ describe "BasicObject#instance_exec" do
   it "raises a TypeError when defining methods on a Float or a deduplicated String" do
     -> do
       1.5.instance_exec { def foo; end }
-    end.should raise_error(TypeError)
+    end.should.raise(TypeError)
     -> do
       (-"instance_exec_spec_deduplicated").instance_exec { def foo; end }
-    end.should raise_error(TypeError)
+    end.should.raise(TypeError)
   end
 
   quarantine! do # Not clean, leaves cvars lying around to break other specs
