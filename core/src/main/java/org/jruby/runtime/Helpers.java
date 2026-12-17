@@ -194,20 +194,9 @@ public class Helpers {
         return selectMethodMissing(context, klass, visibility, name, callType).call(context, receiver, klass, name, block);
     }
 
+    @Deprecated(since = "10.1.4.0")
     public static DynamicMethod selectMethodMissing(ThreadContext context, IRubyObject receiver, Visibility visibility, String name, CallType callType) {
-        Ruby runtime = context.runtime;
-
-        if (name.equals("method_missing")) {
-            return selectInternalMM(runtime, visibility, callType);
-        }
-
-        CacheEntry entry = receiver.getMetaClass().searchWithCache("method_missing");
-        DynamicMethod methodMissing = entry.method;
-
-        if (methodMissing.isUndefined() || methodMissing.equals(runtime.getDefaultMethodMissing())) {
-            return selectInternalMM(runtime, visibility, callType);
-        }
-        return new MethodMissingWrapper(entry, visibility, callType);
+        return selectMethodMissing(context, receiver.getMetaClass(), visibility, name, callType);
     }
 
     public static DynamicMethod selectMethodMissing(ThreadContext context, RubyClass selfClass, Visibility visibility, String name, CallType callType) {
@@ -217,8 +206,8 @@ public class Helpers {
             return selectInternalMM(runtime, visibility, callType);
         }
 
-        CacheEntry entry = selfClass.searchWithCache("method_missing");
-        DynamicMethod methodMissing = entry.method;
+        SwitchPointCache entry = selfClass.search("method_missing");
+        DynamicMethod methodMissing = entry.method();
 
         if (methodMissing.isUndefined() || methodMissing.equals(runtime.getDefaultMethodMissing())) {
             return selectInternalMM(runtime, visibility, callType);
@@ -226,6 +215,36 @@ public class Helpers {
         return new MethodMissingWrapper(entry, visibility, callType);
     }
 
+    public static SwitchPointCache selectMethodMissingCache(ThreadContext context, RubyClass selfClass, SwitchPointCache cache, String name, CallType callType) {
+        final Ruby runtime = context.runtime;
+
+        Visibility visibility = cache.cacheEntry().method.getVisibility();
+
+        if (name.equals("method_missing")) {
+            // use original lookup's SwitchPoints
+            return new SwitchPointCache(new CacheEntry(selectInternalMM(runtime, visibility, callType), selfClass, selfClass.getGeneration()), cache.switchPoints());
+        }
+
+        SwitchPointCache entry = selfClass.search("method_missing");
+        DynamicMethod methodMissing = entry.method();
+
+        if (methodMissing.isUndefined()) {
+            // use SwitchPoints up to the undefined entry for internal MM
+            return new SwitchPointCache(
+                    new CacheEntry(selectInternalMM(runtime, visibility, callType), selfClass, selfClass.getGeneration()),
+                    Helpers.concat(cache.switchPoints(), SwitchPoint[]::new, entry.switchPoints()));
+        } else if (methodMissing.equals(runtime.getDefaultMethodMissing())) {
+            // no SwitchPoints for fallback m_m because those need to come from the original failed lookup
+            return new SwitchPointCache(new CacheEntry(selectInternalMM(runtime, visibility, callType), selfClass, selfClass.getGeneration()), cache.switchPoints());
+        }
+
+        // new SwitchPointCache with wrapper method
+        return new SwitchPointCache(
+                new CacheEntry(new MethodMissingWrapper(entry, visibility, callType), entry.sourceModule(), entry.token()),
+                Helpers.concat(cache.switchPoints(), SwitchPoint[]::new, entry.switchPoints()));
+    }
+
+    @Deprecated(since = "10.1.4.0")
     public static DynamicMethod selectMethodMissing(RubyClass selfClass, Visibility visibility, String name, CallType callType) {
         Ruby runtime = selfClass.getClassRuntime();
 
@@ -233,8 +252,8 @@ public class Helpers {
             return selectInternalMM(runtime, visibility, callType);
         }
 
-        CacheEntry entry = selfClass.searchWithCache("method_missing");
-        DynamicMethod methodMissing = entry.method;
+        SwitchPointCache entry = selfClass.search("method_missing");
+        DynamicMethod methodMissing = entry.method();
 
         if (methodMissing.isUndefined() || methodMissing.equals(runtime.getDefaultMethodMissing())) {
             return selectInternalMM(runtime, visibility, callType);
@@ -882,14 +901,14 @@ public class Helpers {
      * Wraps the target method_missing implementation, passing the called method name as a leading symbol argument.
      */
     public static class MethodMissingWrapper extends DynamicMethod {
-        public final CacheEntry entry;
+        private final SwitchPointCache cache;
         private final CallType lastCallStatus;
         private final Visibility lastVisibility;
         private RubySymbol lastName;
 
-        public MethodMissingWrapper(CacheEntry entry, Visibility lastVisibility, CallType lastCallStatus) {
-            super(entry.method.getImplementationClass(), lastVisibility, entry.method.getName());
-            this.entry = entry;
+        public MethodMissingWrapper(SwitchPointCache cache, Visibility lastVisibility, CallType lastCallStatus) {
+            super(cache.method().getImplementationClass(), lastVisibility, cache.method().getName());
+            this.cache = cache;
             this.lastCallStatus = lastCallStatus;
             this.lastVisibility = lastVisibility;
         }
@@ -897,65 +916,65 @@ public class Helpers {
         @Override
         public IRubyObject call(ThreadContext context, IRubyObject self, RubyModule clazz, String name, IRubyObject[] args, Block block) {
             context.setLastCallStatusAndVisibility(lastCallStatus, lastVisibility);
-            return this.entry.method.call(context, self, entry.sourceModule, "method_missing", prepareMethodMissingArgs(args, context, name), block);
+            return this.cache.method().call(context, self, cache.sourceModule(), "method_missing", prepareMethodMissingArgs(args, context, name), block);
         }
 
         @Override
         public IRubyObject call(ThreadContext context, IRubyObject self, RubyModule clazz, String name, Block block) {
             context.setLastCallStatusAndVisibility(lastCallStatus, lastVisibility);
-            return this.entry.method.call(context, self, entry.sourceModule, "method_missing", nameToSymbol(context, name), block);
+            return this.cache.method().call(context, self, cache.sourceModule(), "method_missing", nameToSymbol(context, name), block);
         }
 
         @Override
         public IRubyObject call(ThreadContext context, IRubyObject self, RubyModule clazz, String name, IRubyObject arg0, Block block) {
             context.setLastCallStatusAndVisibility(lastCallStatus, lastVisibility);
-            return this.entry.method.call(context, self, entry.sourceModule, "method_missing", nameToSymbol(context, name), arg0, block);
+            return this.cache.method().call(context, self, cache.sourceModule(), "method_missing", nameToSymbol(context, name), arg0, block);
         }
 
 
         @Override
         public IRubyObject call(ThreadContext context, IRubyObject self, RubyModule clazz, String name, IRubyObject arg0, IRubyObject arg1, Block block) {
             context.setLastCallStatusAndVisibility(lastCallStatus, lastVisibility);
-            return this.entry.method.call(context, self, entry.sourceModule, "method_missing", nameToSymbol(context, name), arg0, arg1, block);
+            return this.cache.method().call(context, self, cache.sourceModule(), "method_missing", nameToSymbol(context, name), arg0, arg1, block);
         }
 
 
         @Override
         public IRubyObject call(ThreadContext context, IRubyObject self, RubyModule clazz, String name, IRubyObject arg0, IRubyObject arg1, IRubyObject arg2, Block block) {
             context.setLastCallStatusAndVisibility(lastCallStatus, lastVisibility);
-            return this.entry.method.call(context, self, entry.sourceModule, "method_missing", arrayOf(nameToSymbol(context, name), arg0, arg1, arg2), block);
+            return this.cache.method().call(context, self, cache.sourceModule(), "method_missing", arrayOf(nameToSymbol(context, name), arg0, arg1, arg2), block);
         }
 
         @Override
         public IRubyObject call(ThreadContext context, IRubyObject self, RubyModule clazz, String name, IRubyObject[] args) {
             context.setLastCallStatusAndVisibility(lastCallStatus, lastVisibility);
-            return this.entry.method.call(context, self, entry.sourceModule, "method_missing", prepareMethodMissingArgs(args, context, name));
+            return this.cache.method().call(context, self, cache.sourceModule(), "method_missing", prepareMethodMissingArgs(args, context, name));
         }
 
         @Override
         public IRubyObject call(ThreadContext context, IRubyObject self, RubyModule clazz, String name) {
             context.setLastCallStatusAndVisibility(lastCallStatus, lastVisibility);
-            return this.entry.method.call(context, self, entry.sourceModule, "method_missing", nameToSymbol(context, name));
+            return this.cache.method().call(context, self, cache.sourceModule(), "method_missing", nameToSymbol(context, name));
         }
 
         @Override
         public IRubyObject call(ThreadContext context, IRubyObject self, RubyModule clazz, String name, IRubyObject arg0) {
             context.setLastCallStatusAndVisibility(lastCallStatus, lastVisibility);
-            return this.entry.method.call(context, self, entry.sourceModule, "method_missing", nameToSymbol(context, name), arg0);
+            return this.cache.method().call(context, self, cache.sourceModule(), "method_missing", nameToSymbol(context, name), arg0);
         }
 
 
         @Override
         public IRubyObject call(ThreadContext context, IRubyObject self, RubyModule clazz, String name, IRubyObject arg0, IRubyObject arg1) {
             context.setLastCallStatusAndVisibility(lastCallStatus, lastVisibility);
-            return this.entry.method.call(context, self, entry.sourceModule, "method_missing", nameToSymbol(context, name), arg0, arg1);
+            return this.cache.method().call(context, self, cache.sourceModule(), "method_missing", nameToSymbol(context, name), arg0, arg1);
         }
 
 
         @Override
         public IRubyObject call(ThreadContext context, IRubyObject self, RubyModule clazz, String name, IRubyObject arg0, IRubyObject arg1, IRubyObject arg2) {
             context.setLastCallStatusAndVisibility(lastCallStatus, lastVisibility);
-            return this.entry.method.call(context, self, entry.sourceModule, "method_missing", arrayOf(nameToSymbol(context, name), arg0, arg1, arg2));
+            return this.cache.method().call(context, self, cache.sourceModule(), "method_missing", arrayOf(nameToSymbol(context, name), arg0, arg1, arg2));
         }
 
         @Override
@@ -1321,16 +1340,21 @@ public class Helpers {
         return runtime.newLocalJumpError(RubyLocalJumpError.Reason.BREAK, breakValue, "unexpected break");
     }
 
+    @Deprecated(since = "10.1.4.0")
     public static IRubyObject[] concatObjectArrays(IRubyObject[] array, IRubyObject[] add) {
         return toArray(array, add);
     }
 
+    @SafeVarargs
+    public static <T> T[] concat(T[] array, IntFunction<T[]> aryFactory, T... rest) {
+        T[] newAry =  aryFactory.apply(array.length + rest.length);
+        System.arraycopy(array, 0, newAry, 0, array.length);
+        System.arraycopy(rest, 0, newAry, array.length, rest.length);
+        return newAry;
+    }
+
     public static IRubyObject[] toArray(IRubyObject[] array, IRubyObject... rest) {
-        final int len = array.length;
-        IRubyObject[] newArray = new IRubyObject[len + rest.length];
-        ArraySupport.copy(array, newArray, 0, len);
-        ArraySupport.copy(rest, newArray, len, rest.length);
-        return newArray;
+        return concat(array, IRubyObject[]::new, rest);
     }
 
     public static IRubyObject[] toArray(IRubyObject obj, IRubyObject... rest) {

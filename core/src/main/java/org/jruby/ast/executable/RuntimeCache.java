@@ -462,6 +462,7 @@ public class RuntimeCache {
         return searchWithCacheNoMethodMissing(obj.getMetaClass(), index, name1, name2);
     }
 
+    @Deprecated(since = "10.1.4.0")
     public DynamicMethod searchWithCache(RubyClass clazz, int index, String name1) {
         CacheEntry entry = clazz.searchWithCache(name1);
         DynamicMethod method = entry.method;
@@ -472,6 +473,7 @@ public class RuntimeCache {
         return method;
     }
 
+    @Deprecated(since = "10.1.4.0")
     public DynamicMethod searchWithCache(RubyClass clazz, int index, String name1, String name2) {
         CacheEntry entry = clazz.searchWithCache(name1);
         DynamicMethod method = entry.method;
@@ -482,6 +484,7 @@ public class RuntimeCache {
         return method;
     }
 
+    @Deprecated(since = "10.1.4.0")
     public DynamicMethod searchWithCache(RubyClass clazz, int index, String name1, String name2, String name3) {
         CacheEntry entry = clazz.searchWithCache(name1);
         DynamicMethod method = entry.method;
@@ -492,6 +495,7 @@ public class RuntimeCache {
         return method;
     }
 
+    @Deprecated(since = "10.1.4.0")
     public DynamicMethod searchWithCache(RubyClass clazz, int index, String name1, String name2, String name3, String name4) {
         CacheEntry entry = clazz.searchWithCache(name1);
         DynamicMethod method = entry.method;
@@ -502,6 +506,7 @@ public class RuntimeCache {
         return method;
     }
 
+    @Deprecated(since = "10.1.4.0")
     public DynamicMethod searchWithCache(RubyClass clazz, int index, String name1, String name2, String name3, String name4, String name5) {
         CacheEntry entry = clazz.searchWithCache(name1);
         DynamicMethod method = entry.method;
@@ -512,6 +517,7 @@ public class RuntimeCache {
         return method;
     }
 
+    @Deprecated(since = "10.1.4.0")
     public DynamicMethod searchWithCache(RubyClass clazz, int index, String name1, String name2, String name3, String name4, String name5, String name6) {
         CacheEntry entry = clazz.searchWithCache(name1);
         DynamicMethod method = entry.method;
@@ -522,6 +528,7 @@ public class RuntimeCache {
         return method;
     }
 
+    @Deprecated(since = "10.1.4.0")
     public DynamicMethod searchWithCache(RubyClass clazz, int index, String name1, String name2, String name3, String name4, String name5, String name6, String name7) {
         CacheEntry entry = clazz.searchWithCache(name1);
         DynamicMethod method = entry.method;
@@ -532,6 +539,7 @@ public class RuntimeCache {
         return method;
     }
 
+    @Deprecated(since = "10.1.4.0")
     public DynamicMethod searchWithCache(RubyClass clazz, int index, String name1, String name2, String name3, String name4, String name5, String name6, String name7, String name8) {
         CacheEntry entry = clazz.searchWithCache(name1);
         DynamicMethod method = entry.method;
@@ -542,6 +550,7 @@ public class RuntimeCache {
         return method;
     }
 
+    @Deprecated(since = "10.1.4.0")
     public DynamicMethod searchWithCache(IRubyObject obj, int index, String name1) {
         CacheEntry myCache = getCacheEntry(index);
         if (myCache.typeOk(obj.getMetaClass())) {
@@ -550,6 +559,7 @@ public class RuntimeCache {
         return searchWithCache(obj.getMetaClass(), index, name1);
     }
 
+    @Deprecated(since = "10.1.4.0")
     public DynamicMethod searchWithCache(IRubyObject obj, int index, String name1, String name2) {
         CacheEntry myCache = getCacheEntry(index);
         if (myCache.typeOk(obj.getMetaClass())) {
@@ -558,6 +568,7 @@ public class RuntimeCache {
         return searchWithCache(obj.getMetaClass(), index, name1, name2);
     }
 
+    @Deprecated(since = "10.1.4.0")
     public DynamicMethod searchWithCache(IRubyObject obj, int index, String name1, String name2, String name3) {
         CacheEntry myCache = getCacheEntry(index);
         if (myCache.typeOk(obj.getMetaClass())) {
@@ -566,6 +577,7 @@ public class RuntimeCache {
         return searchWithCache(obj.getMetaClass(), index, name1, name2, name3);
     }
 
+    @Deprecated(since = "10.1.4.0")
     public DynamicMethod searchWithCache(IRubyObject obj, int index, String name1, String name2, String name3, String name4) {
         CacheEntry myCache = getCacheEntry(index);
         if (myCache.typeOk(obj.getMetaClass())) {
@@ -574,6 +586,7 @@ public class RuntimeCache {
         return searchWithCache(obj.getMetaClass(), index, name1, name2, name3, name4);
     }
 
+    @Deprecated(since = "10.1.4.0")
     public DynamicMethod searchWithCache(IRubyObject obj, int index, String name1, String name2, String name3, String name4, String name5) {
         CacheEntry myCache = getCacheEntry(index);
         if (myCache.typeOk(obj.getMetaClass())) {
@@ -582,6 +595,7 @@ public class RuntimeCache {
         return searchWithCache(obj.getMetaClass(), index, name1, name2, name3, name4, name5);
     }
 
+    @Deprecated(since = "10.1.4.0")
     public DynamicMethod searchWithCache(IRubyObject obj, int index, String name1, String name2, String name3, String name4, String name5, String name6) {
         CacheEntry myCache = getCacheEntry(index);
         if (myCache.typeOk(obj.getMetaClass())) {
@@ -590,6 +604,7 @@ public class RuntimeCache {
         return searchWithCache(obj.getMetaClass(), index, name1, name2, name3, name4, name5, name6);
     }
 
+    @Deprecated(since = "10.1.4.0")
     public DynamicMethod searchWithCache(IRubyObject obj, int index, String name1, String name2, String name3, String name4, String name5, String name6, String name7) {
         CacheEntry myCache = getCacheEntry(index);
         if (myCache.typeOk(obj.getMetaClass())) {
@@ -598,6 +613,7 @@ public class RuntimeCache {
         return searchWithCache(obj.getMetaClass(), index, name1, name2, name3, name4, name5, name6, name7);
     }
 
+    @Deprecated(since = "10.1.4.0")
     public DynamicMethod searchWithCache(IRubyObject obj, int index, String name1, String name2, String name3, String name4, String name5, String name6, String name7, String name8) {
         CacheEntry myCache = getCacheEntry(index);
         if (myCache.typeOk(obj.getMetaClass())) {

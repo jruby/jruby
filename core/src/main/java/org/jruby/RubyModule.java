@@ -2323,7 +2323,7 @@ public class RubyModule extends RubyObject {
     private SwitchPointCache cacheHit2(String name) {
         SwitchPointCache cache = getSwitchPointCachedMethods().get(name);
 
-        return cache.isValid() ? cache : null;
+        return cache != null && cache.isValid() ? cache : null;
     }
 
     private void invalidateConstantCacheForModuleInclusion(ThreadContext context, RubyModule module) {
