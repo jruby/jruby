@@ -1340,9 +1340,16 @@ public abstract class InvokeSite extends MutableCallSite {
         MethodHandle mh = null;
         DynamicMethod method = entry.method;
 
-        if (method instanceof PartialDelegatingMethod delegate) {
-            DynamicMethod innerMethod = delegate.getRealMethod();
-            mh = getHandle(context, self, new CacheEntry(innerMethod, entry.sourceModule, entry.token));
+        // Both of these cases are disabled for different reasons:
+        // * The PartialDelegatingMethod logic, used to handle existing methods with a new visibility, does not consider
+        //   the original method's module's invalidation state, so changes to that module would not invalidate such calls.
+        // * The AliasMethod logic was previously disabled because it did not properly tweak the call path to pass alias
+        //   names and state through, and without being updated for the new chained SwitchPoint invalidation it has the
+        //   same issues as PartialDelegatingMethod.
+
+//        if (method instanceof PartialDelegatingMethod delegate) {
+//            DynamicMethod innerMethod = delegate.getRealMethod();
+//            mh = getHandle(context, self, new CacheEntry(innerMethod, entry.sourceModule, entry.token));
 //        } else if (method instanceof AliasMethod alias) {
 //            DynamicMethod innerMethod = alias.getRealMethod();
 //            String name = alias.getName();
@@ -1359,7 +1366,7 @@ public abstract class InvokeSite extends MutableCallSite {
 //            if (Options.INVOKEDYNAMIC_LOG_BINDING.load()) {
 //                LOG.info(name() + "\tbound directly through alias to " + Bootstrap.logMethod(method));
 //            }
-        }
+//        }
 
         return mh;
     }
