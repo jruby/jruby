@@ -1967,5 +1967,98 @@ modes.each do |mode|
 
       expect(looped).to eq nonlooped
     end
+
+    # NOTE: compiled sites fold is_a?, Module#=== and respond_to? to a constant when first bound, the loops below
+    # re-run a bound site after a change (each case has its own classes, so one invalidation can't hide another)
+    it "re-checks a folded is_a? / kind_of? after the receiver's ancestors change" do
+      run(<<~'RUBY') { |x| expect(x).to eq [[false, true]] * 5 + [[true, false, true]] }
+        objs = Array.new(4) { Class.new(Class.new).new }
+        mods = Array.new(4) { Module.new }
+        outer = Module.new
+        objs[1].class.superclass.include(outer)
+        redefined = Class.new.new
+        res = Array.new(5) { [] }
+        2.times do |i|
+          if i == 1
+            objs[0].class.superclass.include(mods[0])
+            outer.include(mods[1])
+            objs[2].class.superclass.prepend(mods[2])
+            objs[3].extend(mods[3])
+            redefined.class.define_method(:is_a?) { |_| true }
+          end
+          res[0] << objs[0].is_a?(mods[0])
+          res[1] << objs[1].kind_of?(mods[1])
+          res[2] << objs[2].is_a?(mods[2])
+          res[3] << objs[3].is_a?(mods[3])
+          res[4] << redefined.is_a?(mods[0])
+        end
+        res << [mods[0], String, mods[0]].map { |mod| objs[0].is_a?(mod) }
+      RUBY
+    end
+
+    it "re-checks a folded Class#=== for another argument class or a redefined ===" do
+      run(<<~'RUBY') { |x| expect(x).to eq [[true, false, true, false], [:parent, :other, :parent, :int], [false, true]] }
+        parent = Class.new
+        values = [Class.new(parent).new, Object.new, Class.new(parent).new, 1]
+        redefined = Class.new
+        res = [
+          values.map { |v| parent === v },
+          values.map { |v| case v; when parent then :parent; when Integer then :int; else :other; end },
+          []
+        ]
+        2.times do |i|
+          redefined.define_singleton_method(:===) { |_| true } if i == 1
+          res[2] << (redefined === 1)
+        end
+        res
+      RUBY
+    end
+
+    it "re-checks a folded respond_to? after the method table changes" do
+      run(<<~'RUBY') do |x|
+        klass = Class.new(Class.new)
+        obj = klass.new
+        steps = [
+          -> {},
+          -> { klass.class_eval { def __folded; end } },
+          -> { klass.send(:private, :__folded) },
+          -> { klass.send(:protected, :__folded) },
+          -> { klass.send(:public, :__folded) },
+          -> { klass.send(:remove_method, :__folded) },
+          -> { klass.superclass.class_eval { def __folded; end } },
+          -> { klass.send(:undef_method, :__folded) }
+        ]
+        visibility = steps.map { |step| step.call; [obj.respond_to?(:__folded), obj.respond_to?(:__folded, true)] }
+
+        including, missing = Array.new(2) { Class.new.new }
+        single = Object.new
+        later = []
+        2.times do |i|
+          if i == 1
+            including.class.include(Module.new { def from_module; end })
+            missing.class.define_method(:respond_to_missing?) { |name, _ = false| name == :missing }
+            def single.from_singleton; end
+          end
+          later << [including.respond_to?(:from_module), missing.respond_to?(:missing), single.respond_to?(:from_singleton)]
+        end
+        [visibility, later]
+      RUBY
+        expect(x[0]).to eq [[false, false], [true, true], [false, true], [false, true],
+                            [true, true], [false, false], [true, true], [false, false]]
+        expect(x[1]).to eq [[false, false, false], [true, true, true]]
+      end
+    end
+
+    it "keeps a Fixnum call site bound as values cross Fixnum widths" do
+      run(<<~'RUBY') { |x| expect(x).to eq [200, [true, false, false, true]] }
+        hits = 0
+        i = 0
+        while i < 70_000
+          hits += 1 if i < 200
+          i += 1
+        end
+        [hits, [1, 2**70, 300, 1.5].map { |v| v < 200 }]
+      RUBY
+    end
   end
 end
