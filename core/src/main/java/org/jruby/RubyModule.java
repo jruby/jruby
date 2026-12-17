@@ -2161,17 +2161,15 @@ public class RubyModule extends RubyObject {
     }
 
     private SwitchPointCache searchRefinedMethod2(String id, StaticScope refinedScope, SwitchPointCache entry) {
-         var refinementSwitchPoints = new  ArrayList<SwitchPoint>();
         // FIXME: We walk up scopes to look for refinements, while MRI seems to copy from parent to child on push
         // CON: Walk improved to only walk up to nearest refined scope, since methods/classes/modules will copy parent's
         for (; refinedScope != null; refinedScope = refinedScope.getEnclosingScope()) {
-            refinementSwitchPoints.add(refinedScope.switchPointInvalidator.getSwitchPoint());
             // any refined target with scope available
             RubyModule overlay = refinedScope.getOverlayModuleForRead();
 
             if (overlay == null) continue;
 
-            SwitchPointCache maybeEntry = resolveRefinedMethod2(overlay, entry, id, refinementSwitchPoints);
+            SwitchPointCache maybeEntry = resolveRefinedMethod2(overlay, entry, id);
 
             if (maybeEntry.method().isUndefined()) continue;
 
@@ -2179,7 +2177,7 @@ public class RubyModule extends RubyObject {
         }
 
         // MRI: refined_method_original_method_entry
-        return resolveRefinedMethod2(null, entry, id, refinementSwitchPoints);
+        return resolveRefinedMethod2(null, entry, id);
     }
 
     // MRI: refined_method_original_method_entry
@@ -2206,7 +2204,7 @@ public class RubyModule extends RubyObject {
     }
 
     // MRI: refined_method_original_method_entry
-    private SwitchPointCache refinedMethodOriginalMethodEntry2(RubyModule overlay, String id, SwitchPointCache entry, List<SwitchPoint> refinementSwitchPoints) {
+    private SwitchPointCache refinedMethodOriginalMethodEntry2(RubyModule overlay, String id, SwitchPointCache entry) {
         RubyModule superClass;
 
         DynamicMethod method = entry.method();
@@ -2216,18 +2214,17 @@ public class RubyModule extends RubyObject {
             method = ((DelegatingDynamicMethod) method).getDelegate();
         }
 
+        SwitchPoint[] partialSwitchPoints = entry.switchPoints();
         if (method instanceof RefinedWrapper){
             // original without refined flag
-            SwitchPoint[] newSwitchPoints = new SwitchPoint[refinementSwitchPoints.size() + entry.switchPoints().length];
-            refinementSwitchPoints.toArray(newSwitchPoints);
-            System.arraycopy(entry.switchPoints(), 0, newSwitchPoints, refinementSwitchPoints.size(), entry.switchPoints().length);
-            return new SwitchPointCache(cacheEntryFactory.newCacheEntry(id, ((RefinedWrapper) method).getWrapped(), entry.sourceModule(), entry.token()), newSwitchPoints);
+            return new SwitchPointCache(cacheEntryFactory.newCacheEntry(id, ((RefinedWrapper) method).getWrapped(), entry.sourceModule(), entry.token()), partialSwitchPoints);
         } else if ((superClass = entry.sourceModule().getSuperClass()) == null) {
             // marker with no scope and no super, no method
             return SwitchPointCache.NULL_CACHE;
         } else {
             // marker with no scope available, find super method
-            return resolveRefinedMethod2(overlay, superClass.search(id), id, refinementSwitchPoints);
+            // FIXME: this and related refined-method lookup logic does not properly gather SwitchPoint from all places
+            return resolveRefinedMethod2(overlay, superClass.search(id), id);
         }
     }
 
@@ -2534,19 +2531,19 @@ public class RubyModule extends RubyObject {
     }
 
     @CRuby(value = "resolve_refined_method", file = "vm_method.c")
-    public SwitchPointCache resolveRefinedMethod2(RubyModule overlay, SwitchPointCache entry, String id, List<SwitchPoint> refinementSwitchPoints) {
+    public SwitchPointCache resolveRefinedMethod2(RubyModule overlay, SwitchPointCache entry, String id) {
         if (entry != null && entry.method().isRefined()) {
             // Check for refinements in the given scope
             RubyModule refinement = findRefinement(overlay, entry.method().getDefinedClass());
 
             if (refinement == null) {
-                return refinedMethodOriginalMethodEntry2(overlay, id, entry, refinementSwitchPoints);
+                return refinedMethodOriginalMethodEntry2(overlay, id, entry);
             } else {
                 SwitchPointCache tmpEntry = refinement.search(id);
                 if (!tmpEntry.method().isRefined()) {
                     return tmpEntry;
                 } else {
-                    return refinedMethodOriginalMethodEntry2(overlay, id, entry, refinementSwitchPoints);
+                    return refinedMethodOriginalMethodEntry2(overlay, id, entry);
                 }
             }
         }
