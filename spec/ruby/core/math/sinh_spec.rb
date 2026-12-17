@@ -13,6 +13,20 @@ describe "Math.sinh" do
     Math.sinh(-2.8).should be_close(-8.19191835423591, TOLERANCE)
   end
 
+  it "returns -0.0 for -0.0" do
+    Math.sinh(-0.0).should be_negative_zero
+  end
+
+  it "returns the argument for arguments close to zero" do
+    Math.sinh(1.0e-20).should == 1.0e-20
+    Math.sinh(-1.0e-10).should == -1.0e-10
+  end
+
+  it "returns a finite Float when the result is within the Float range" do
+    Math.sinh(710.0).should be_close(1.1169973830808557e+308, 1.0e+295)
+    Math.sinh(-710.0).should be_close(-1.1169973830808557e+308, 1.0e+295)
+  end
+
   it "raises a TypeError if the argument cannot be coerced with Float()" do
     -> { Math.sinh("test") }.should.raise(TypeError)
   end

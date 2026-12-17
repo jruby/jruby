@@ -177,10 +177,11 @@ public abstract class AbstractRubyMethod extends RubyObject implements DataType 
             return context.nil;
         }
 
+        // MRI (method_super_method) looks up and names the super method by the original name of an aliased method
         if (receiver == null) {
-            return RubyUnboundMethod.newUnboundMethod(entry.sourceModule, methodName, superClass, originName, entry);
+            return RubyUnboundMethod.newUnboundMethod(entry.sourceModule, searchName, superClass, originName, entry);
         } else {
-            return RubyMethod.newMethod(entry.sourceModule, methodName, superClass, originName, entry, receiver);
+            return RubyMethod.newMethod(entry.sourceModule, searchName, superClass, originName, entry, receiver);
         }
     }
 
