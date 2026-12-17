@@ -2436,6 +2436,9 @@ public class RubyModule extends RubyObject {
     // modifies this class only; used to make the Synchronized module synchronized
     public void becomeSynchronized() {
         cacheEntryFactory = new SynchronizedCacheEntryFactory(cacheEntryFactory);
+
+        // invalidate for chained switchpoint caching, to ensure future calls pick up new synchronized entries
+        switchPointInvalidator.invalidate();
     }
 
     public boolean isSynchronized() {
