@@ -2044,7 +2044,7 @@ public class RubyModule extends RubyObject {
         }
 
         synchronized (getRuntime().getHierarchyLock()) {
-            invalidateMethodCache(context);
+            getMethodLocation().invalidateMethodCache(context);
         }
 
         context.runtime.recheckBuiltins(getMethodLocation(), id);
