@@ -4534,6 +4534,8 @@ public class RubyModule extends RubyObject {
      */
     @JRubyMethod(name = "class_variable_get")
     public IRubyObject class_variable_get(ThreadContext context, IRubyObject name) {
+        // MRI: id_for_var replaces a name that converts with to_str by the String, which the NameError reports
+        name = RubySymbol.prepareID(context, name);
         return getClassVar(context, name, validateClassVariable(context, name));
     }
 
@@ -6082,6 +6084,8 @@ public class RubyModule extends RubyObject {
     }
 
     protected String validateClassVariable(ThreadContext context, IRubyObject object) {
+        // MRI: check_setter_id reports the name converted with to_str
+        object = RubySymbol.prepareID(context, object);
         RubySymbol name = checkID(context, object);
 
         if (!name.validClassVariableName()) {

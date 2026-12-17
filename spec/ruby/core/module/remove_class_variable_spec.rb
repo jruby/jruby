@@ -38,6 +38,13 @@ describe "Module#remove_class_variable" do
     -> { ModuleSpecs::MVars.send(:remove_class_variable, :@@nonexisting_class_variable) }.should raise_error(NameError)
   end
 
+  it "raises a NameError with the converted name when the name given using to_str is not allowed" do
+    (o = mock('class variable name')).should_receive(:to_str).and_return("invalid_name")
+    -> { Class.new.send(:remove_class_variable, o) }.should raise_error(NameError, /invalid_name/) { |e|
+      e.name.to_s.should == "invalid_name"
+    }
+  end
+
   it "is public" do
     Module.should_not have_private_instance_method(:remove_class_variable)
   end

@@ -4066,7 +4066,7 @@ public class RubyIO extends RubyObject implements IOEncodable, Closeable, Flusha
 
     // rb_io_s_foreach
     private static IRubyObject foreachInternal(ThreadContext context, IRubyObject recv, IRubyObject[] args, boolean keywords, Block block) {
-        IRubyObject opt = ArgsUtil.getOptionsArg(context.runtime, args);
+        IRubyObject opt = keywords ? ArgsUtil.getOptionsArg(context.runtime, args) : context.nil;
         RubyIO io = openKeyArgs(context, recv, args, opt);
         IRubyObject nil = context.nil;
 
@@ -4576,7 +4576,7 @@ public class RubyIO extends RubyObject implements IOEncodable, Closeable, Flusha
         // as well.  Any internal dyndispatch will reset callInfo like in the next few lines.  I save callInfo here
         // to be restored to save it for the deeper kwargs code.
         int callInfo = context.callInfo;
-        IRubyObject opt = ArgsUtil.getOptionsArg(context.runtime, args);
+        IRubyObject opt = hasKeywords(callInfo) ? ArgsUtil.getOptionsArg(context.runtime, args) : context.nil;
 
         final RubyIO io = openKeyArgs(context, recv, args, opt);
         context.callInfo = callInfo;

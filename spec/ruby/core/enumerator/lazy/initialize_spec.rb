@@ -47,6 +47,12 @@ describe "Enumerator::Lazy#initialize" do
     @uninitialized.send(:initialize, @receiver, 100) {}.size.should == 100
   end
 
+  it "sets given size to own size without converting it with #to_int" do
+    size = mock("lazy size")
+    size.should_not_receive(:to_int)
+    @uninitialized.send(:initialize, @receiver, size) {}.size.should equal(size)
+  end
+
   it "sets given size to own size if the given size is a Proc" do
     @uninitialized.send(:initialize, @receiver, -> { 200 }) {}.size.should == 200
   end

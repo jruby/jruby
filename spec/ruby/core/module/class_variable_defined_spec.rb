@@ -57,6 +57,14 @@ describe "Module#class_variable_defined?" do
     c.class_variable_defined?(o).should == true
   end
 
+  it "raises a NameError with the converted name when the name given using to_str is not allowed" do
+    c = Class.new
+    (o = mock('class variable name')).should_receive(:to_str).and_return("invalid_name")
+    -> { c.class_variable_defined?(o) }.should raise_error(NameError, /invalid_name/) { |e|
+      e.name.to_s.should == "invalid_name"
+    }
+  end
+
   it "raises a TypeError when the given names can't be converted to strings using to_str" do
     c = Class.new { class_variable_set :@@class_var, "test" }
     o = mock('123')
