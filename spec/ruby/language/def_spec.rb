@@ -571,6 +571,57 @@ describe "A nested method definition" do
 
     -> { Object.new.new_def }.should raise_error(NoMethodError)
   end
+
+  it "creates an instance method in the class of the outer method when the receiver has a singleton class" do
+    cls = Class.new do
+      def do_def
+        def new_def
+          1
+        end
+      end
+    end
+
+    obj = cls.new
+    def obj.singleton_method_of_obj; end
+    obj.do_def
+
+    cls.should have_instance_method(:new_def, false)
+    obj.singleton_class.should_not have_instance_method(:new_def, false)
+    cls.new.new_def.should == 1
+  end
+
+  it "creates an instance method in the class of the outer method when the receiver is an instance of a subclass" do
+    parent = Class.new do
+      def do_def
+        def new_def
+          1
+        end
+      end
+    end
+    child = Class.new(parent)
+
+    child.new.do_def
+
+    parent.should have_instance_method(:new_def, false)
+    child.should_not have_instance_method(:new_def, false)
+    parent.new.new_def.should == 1
+  end
+
+  it "creates an instance method in the module of the outer method when the receiver includes the module" do
+    mod = Module.new do
+      def do_def
+        def new_def
+          1
+        end
+      end
+    end
+    cls = Class.new { include mod }
+
+    cls.new.do_def
+
+    mod.should have_instance_method(:new_def, false)
+    cls.should_not have_instance_method(:new_def, false)
+  end
 end
 
 describe "A method definition always resets the visibility to public for nested definitions" do

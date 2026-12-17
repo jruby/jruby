@@ -31,6 +31,7 @@ public class DefineInstanceMethodInstr extends NoOperandInstr implements FixedAr
     public boolean computeScopeFlags(IRScope scope, EnumSet<IRFlags> flags) {
         flags.add(IRFlags.REQUIRES_DYNSCOPE);
         flags.add(IRFlags.REQUIRES_VISIBILITY);
+        flags.add(IRFlags.REQUIRES_CLASS); // for the frame class in findInstanceMethodContainer
         return true;
     }
 
