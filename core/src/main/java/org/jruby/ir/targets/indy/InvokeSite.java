@@ -793,10 +793,7 @@ public abstract class InvokeSite extends MutableCallSite {
                     entry.method instanceof Helpers.MethodMissingWrapper);
             mh = buildGenericHandle(entry);
         } else {
-            mh = tryToBuildKindOfHandle(context, entry, self, args);
-            if (mh == null) mh = tryToBuildCaseOpEqqHandle(context, entry, self, args);
-            if (mh == null) mh = tryToBuildRespondToHandle(context, entry, self, args);
-            if (mh == null) mh = getHandle(context, self, entry);
+            mh = buildHandle(context, self, args, entry);
         }
 
         finishBinding(entry, mh, self, selfClass, switchPoint);
@@ -819,10 +816,7 @@ public abstract class InvokeSite extends MutableCallSite {
                     entry.method instanceof Helpers.MethodMissingWrapper);
             mh = buildGenericHandle(entry);
         } else {
-            mh = tryToBuildKindOfHandle(context, entry, self, args);
-            if (mh == null) mh = tryToBuildCaseOpEqqHandle(context, entry, self, args);
-            if (mh == null) mh = tryToBuildRespondToHandle(context, entry, self, args);
-            if (mh == null) mh = getHandle(context, self, entry);
+            mh = buildHandle(context, self, args, entry);
         }
 
         finishBinding(entry, mh, self, selfClass, switchPoint);
@@ -1293,6 +1287,16 @@ public abstract class InvokeSite extends MutableCallSite {
         return mh;
     }
 
+    private MethodHandle buildHandle(ThreadContext context, IRubyObject self, IRubyObject[] args, CacheEntry entry) throws Throwable {
+        MethodHandle mh = switch (methodName) {
+            case "is_a?", "kind_of?" -> tryToBuildKindOfHandle(context, entry, self, args);
+            case "===" -> tryToBuildCaseOpEqqHandle(context, entry, self, args);
+            case "respond_to?" -> tryToBuildRespondToHandle(context, entry, self, args);
+            default -> null;
+        };
+        return mh != null ? mh : getHandle(context, self, entry);
+    }
+
     /**
      * Folds the builtin <code>Kernel#is_a?</code> / <code>kind_of?</code> as a constant answer for the sampled
      * argument (YJIT's <code>jit_rb_kernel_is_a</code>, extended to module targets).
@@ -1302,7 +1306,6 @@ public abstract class InvokeSite extends MutableCallSite {
      */
     MethodHandle tryToBuildKindOfHandle(ThreadContext context, CacheEntry entry, IRubyObject self, IRubyObject[] args) {
         if (arity != 1 || args.length != 1 || signature.lastArgType() == Block.class) return null;
-        if (!name().equals("is_a?") && !name().equals("kind_of?")) return null;
 
         final DynamicMethod method = entry.method;
         if (!method.isBuiltin() || method.getImplementationClass() != kernelModule(context)) return null;
@@ -1337,7 +1340,6 @@ public abstract class InvokeSite extends MutableCallSite {
      */
     MethodHandle tryToBuildCaseOpEqqHandle(ThreadContext context, CacheEntry entry, IRubyObject self, IRubyObject[] args) {
         if (arity != 1 || args.length != 1 || signature.lastArgType() == Block.class) return null;
-        if (!name().equals("===")) return null;
         if (!(self instanceof RubyClass type) || type.kindOf != RubyModule.KindOf.DEFAULT_KIND_OF) return null;
 
         final DynamicMethod method = entry.method;
@@ -1374,7 +1376,6 @@ public abstract class InvokeSite extends MutableCallSite {
      */
     MethodHandle tryToBuildRespondToHandle(ThreadContext context, CacheEntry entry, IRubyObject self, IRubyObject[] args) {
         if ((arity != 1 && arity != 2) || args.length != arity || signature.lastArgType() == Block.class) return null;
-        if (!name().equals("respond_to?")) return null;
 
         final DynamicMethod method = entry.method;
         if (!method.isBuiltin() || method.getImplementationClass() != kernelModule(context)) return null;
