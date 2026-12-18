@@ -2156,8 +2156,7 @@ public class RubyModule extends RubyObject {
             return maybeEntry;
         }
 
-        // MRI: refined_method_original_method_entry
-        return resolveRefinedMethod(null, entry, id);
+        return legacyRefinedMethodOriginalMethodEntry(null, id, entry);
     }
 
     private LookupCache acquireRefinedLookupCache(String id, StaticScope refinedScope, LookupCache cache) {
@@ -2176,8 +2175,7 @@ public class RubyModule extends RubyObject {
             return maybeEntry;
         }
 
-        // MRI: refined_method_original_method_entry
-        return resolveRefinedLookupCache(null, cache, id);
+        return refinedMethodOriginalMethodEntry(null, id, cache);
     }
 
     // MRI: refined_method_original_method_entry
