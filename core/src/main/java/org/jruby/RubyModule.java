@@ -179,6 +179,7 @@ import static org.jruby.api.Warn.warnDeprecated;
 import static org.jruby.api.Warn.warning;
 import static org.jruby.api.Warn.warningDeprecated;
 import static org.jruby.runtime.Helpers.arrayOf;
+import static org.jruby.runtime.Helpers.concat;
 import static org.jruby.runtime.Visibility.MODULE_FUNCTION;
 import static org.jruby.runtime.Visibility.PRIVATE;
 import static org.jruby.runtime.Visibility.PROTECTED;
@@ -2222,8 +2223,8 @@ public class RubyModule extends RubyObject {
             return LookupCache.NULL_CACHE;
         } else {
             // marker with no scope available, find super method
-            // FIXME: this and related refined-method lookup logic does not properly gather SwitchPoint from all places
-            LookupCache originalCache = resolveRefinedLookupCache(overlay, superClass.cachedLookup(id), id);
+            LookupCache resolvedCache = resolveRefinedLookupCache(overlay, superClass.cachedLookup(id), id);
+            return new LookupCache(resolvedCache.cacheEntry(), concat(partialSwitchPoints, SwitchPoint[]::new, resolvedCache.switchPoints()));
         }
     }
 
