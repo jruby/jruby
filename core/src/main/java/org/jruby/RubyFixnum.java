@@ -229,7 +229,7 @@ public abstract class RubyFixnum extends RubyInteger implements Constantizable, 
      * @param value the value in question
      * @return true if the value is in fixnum range, false otherwise
      */
-    private static boolean fixnumable(long value) {
+    public static boolean fixnumable(long value) {
         return value <= Long.MAX_VALUE / 2 && value >= Long.MIN_VALUE / 2;
     }
 
