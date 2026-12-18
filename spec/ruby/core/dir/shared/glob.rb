@@ -341,6 +341,11 @@ describe :dir_glob, shared: true do
     Dir.send(@method, "**/deeply/nested/.dotfile.ext").should == ["deeply/nested/.dotfile.ext"]
   end
 
+  it "treats repeated slashes after '**/' as one slash" do
+    Dir.send(@method, "**//structure/bar").should == ["deeply/nested/directory/structure/bar"]
+    Dir.send(@method, "**//**//structure/bar").should == ["deeply/nested/directory/structure/bar"]
+  end
+
   it "ignores matching through directories that doesn't exist" do
     Dir.send(@method, "deeply/notthere/blah*/whatever").should == []
   end
@@ -591,6 +596,13 @@ ruby_version_is "4.1" do
           dir/inner/file.txt dir/sub/file.txt file.txt
           link/inner/file.txt link/sub/file.txt
         ]
+      end
+
+      it "does not recurse through a symlink to a directory matched by a plain component after '***/'" do
+        mkdir_p '1/2/3'
+        touch '1/2/3/file.txt'
+        File.symlink('../..', '1/2/3/to1')
+        Dir.send(@method, '***/1/2/***/file.txt').should == %w[1/2/3/file.txt]
       end
 
       it "matches a cyclic directory symlink itself without descending into it" do
