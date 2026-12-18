@@ -41,6 +41,12 @@ public class Bignum extends ImmutableLiteral {
         return OperandType.BIGNUM;
     }
 
+    // Not propagated: the JIT compiles each copy to its own site, which would make a different object.
+    @Override
+    public boolean canCopyPropagate() {
+        return false;
+    }
+
     @Override
     public Object createCacheObject(ThreadContext context) {
         return RubyBignum.newBignum(context.runtime, value);

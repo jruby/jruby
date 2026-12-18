@@ -25,6 +25,12 @@ public class Complex extends ImmutableLiteral {
         return OperandType.COMPLEX;
     }
 
+    // Not propagated: the JIT compiles each copy to its own site, which would make a different object.
+    @Override
+    public boolean canCopyPropagate() {
+        return false;
+    }
+
     @Override
     public Object createCacheObject(ThreadContext context) {
         return IRRuntimeHelpers.newComplexRaw(context,

@@ -1,5 +1,6 @@
 package org.jruby.ir.operands;
 
+import org.jruby.RubyFixnum;
 import org.jruby.ir.IRVisitor;
 import org.jruby.ir.persistence.IRReaderDecoder;
 import org.jruby.ir.persistence.IRWriterEncoder;
@@ -40,6 +41,13 @@ public class Fixnum extends ImmutableLiteral {
     @Override
     public OperandType getOperandType() {
         return OperandType.FIXNUM;
+    }
+
+    // Outside CRuby's fixnum range, equal? compares identity, and the JIT compiles each copy to its own site,
+    // which would make a different object.
+    @Override
+    public boolean canCopyPropagate() {
+        return RubyFixnum.fixnumable(value);
     }
 
     public Fixnum(BigInteger val) {
