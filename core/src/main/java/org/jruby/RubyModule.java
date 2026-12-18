@@ -2159,7 +2159,7 @@ public class RubyModule extends RubyObject {
         return resolveRefinedMethod(null, entry, id);
     }
 
-    private LookupCache acquireRefinedLookupCache(String id, StaticScope refinedScope, LookupCache entry) {
+    private LookupCache acquireRefinedLookupCache(String id, StaticScope refinedScope, LookupCache cache) {
         // FIXME: We walk up scopes to look for refinements, while MRI seems to copy from parent to child on push
         // CON: Walk improved to only walk up to nearest refined scope, since methods/classes/modules will copy parent's
         for (; refinedScope != null; refinedScope = refinedScope.getEnclosingScope()) {
@@ -2168,7 +2168,7 @@ public class RubyModule extends RubyObject {
 
             if (overlay == null) continue;
 
-            LookupCache maybeEntry = resolveRefinedMethod2(overlay, entry, id);
+            LookupCache maybeEntry = resolveRefinedLookupCache(overlay, cache, id);
 
             if (maybeEntry.method().isUndefined()) continue;
 
@@ -2176,11 +2176,11 @@ public class RubyModule extends RubyObject {
         }
 
         // MRI: refined_method_original_method_entry
-        return resolveRefinedMethod2(null, entry, id);
+        return resolveRefinedLookupCache(null, cache, id);
     }
 
     // MRI: refined_method_original_method_entry
-    private CacheEntry refinedMethodOriginalMethodEntry(RubyModule overlay, String id, CacheEntry entry) {
+    private CacheEntry legacyRefinedMethodOriginalMethodEntry(RubyModule overlay, String id, CacheEntry entry) {
         RubyModule superClass;
 
         DynamicMethod method = entry.method;
@@ -2203,27 +2203,27 @@ public class RubyModule extends RubyObject {
     }
 
     // MRI: refined_method_original_method_entry
-    private LookupCache refinedMethodOriginalMethodEntry2(RubyModule overlay, String id, LookupCache entry) {
+    private LookupCache refinedMethodOriginalMethodEntry(RubyModule overlay, String id, LookupCache cache) {
         RubyModule superClass;
 
-        DynamicMethod method = entry.method();
+        DynamicMethod method = cache.method();
 
         // unwrap delegated methods so we can see them properly
         if (method instanceof DelegatingDynamicMethod) {
             method = ((DelegatingDynamicMethod) method).getDelegate();
         }
 
-        SwitchPoint[] partialSwitchPoints = entry.switchPoints();
+        SwitchPoint[] partialSwitchPoints = cache.switchPoints();
         if (method instanceof RefinedWrapper){
             // original without refined flag
-            return new LookupCache(cacheEntryFactory.newCacheEntry(id, ((RefinedWrapper) method).getWrapped(), entry.sourceModule(), entry.token()), partialSwitchPoints);
-        } else if ((superClass = entry.sourceModule().getSuperClass()) == null) {
+            return new LookupCache(cacheEntryFactory.newCacheEntry(id, ((RefinedWrapper) method).getWrapped(), cache.sourceModule(), cache.token()), partialSwitchPoints);
+        } else if ((superClass = cache.sourceModule().getSuperClass()) == null) {
             // marker with no scope and no super, no method
             return LookupCache.NULL_CACHE;
         } else {
             // marker with no scope available, find super method
             // FIXME: this and related refined-method lookup logic does not properly gather SwitchPoint from all places
-            return resolveRefinedMethod2(overlay, superClass.cachedLookup(id), id);
+            LookupCache originalCache = resolveRefinedLookupCache(overlay, superClass.cachedLookup(id), id);
         }
     }
 
@@ -2518,13 +2518,13 @@ public class RubyModule extends RubyObject {
             RubyModule refinement = findRefinement(overlay, entry.method.getDefinedClass());
 
             if (refinement == null) {
-                return refinedMethodOriginalMethodEntry(overlay, id, entry);
+                return legacyRefinedMethodOriginalMethodEntry(overlay, id, entry);
             } else {
                 CacheEntry tmpEntry = refinement.searchWithCache(id);
                 if (!tmpEntry.method.isRefined()) {
                     return tmpEntry;
                 } else {
-                    return refinedMethodOriginalMethodEntry(overlay, id, entry);
+                    return legacyRefinedMethodOriginalMethodEntry(overlay, id, entry);
                 }
             }
         }
@@ -2533,24 +2533,24 @@ public class RubyModule extends RubyObject {
     }
 
     @CRuby(value = "resolve_refined_method", file = "vm_method.c")
-    public LookupCache resolveRefinedMethod2(RubyModule overlay, LookupCache entry, String id) {
-        if (entry != null && entry.method().isRefined()) {
+    private LookupCache resolveRefinedLookupCache(RubyModule overlay, LookupCache cache, String id) {
+        if (cache != null && cache.method().isRefined()) {
             // Check for refinements in the given scope
-            RubyModule refinement = findRefinement(overlay, entry.method().getDefinedClass());
+            RubyModule refinement = findRefinement(overlay, cache.method().getDefinedClass());
 
             if (refinement == null) {
-                return refinedMethodOriginalMethodEntry2(overlay, id, entry);
+                return refinedMethodOriginalMethodEntry(overlay, id, cache);
             } else {
                 LookupCache tmpEntry = refinement.cachedLookup(id);
                 if (!tmpEntry.method().isRefined()) {
                     return tmpEntry;
                 } else {
-                    return refinedMethodOriginalMethodEntry2(overlay, id, entry);
+                    return refinedMethodOriginalMethodEntry(overlay, id, cache);
                 }
             }
         }
 
-        return entry;
+        return cache;
     }
 
     @CRuby(value = "find_refinement", file = "vm_insnhelper.c")
