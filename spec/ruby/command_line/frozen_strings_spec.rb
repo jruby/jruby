@@ -27,6 +27,12 @@ describe "The --disable-frozen-string-literal flag causes string literals to" do
 
 end
 
+describe "The --debug-frozen-string-literal flag causes frozen string literals to" do
+  it "produce the same object each time" do
+    ruby_exe(fixture(__FILE__, "freeze_flag_one_literal_required.rb"), options: "--enable-frozen-string-literal --debug-frozen-string-literal").chomp.should == "true"
+  end
+end
+
 describe "With neither --enable-frozen-string-literal nor --disable-frozen-string-literal flag set" do
   before do
     # disable --enable-frozen-string-literal and --disable-frozen-string-literal passed in $RUBYOPT
@@ -81,6 +87,10 @@ describe "The --debug flag produces" do
     error_str.should.include?("can't modify frozen String")
     error_str.should.include?("created at")
     error_str.should.include?("command_line/fixtures/debug_info.rb:1")
+  end
+
+  it "the same frozen string literal object each time it is evaluated" do
+    ruby_exe(fixture(__FILE__, "freeze_flag_one_literal_required.rb"), options: "--enable-frozen-string-literal --debug").chomp.should == "true"
   end
 
   guard -> { ruby_version_is "3.4" and !"test".frozen? } do
