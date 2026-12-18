@@ -28,6 +28,7 @@ import org.jruby.runtime.callsite.CachingCallSite;
 import org.jruby.util.ByteList;
 import org.jruby.util.CodegenUtils;
 import org.jruby.util.cli.Options;
+import org.objectweb.asm.Handle;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -76,7 +77,7 @@ public class IndyValueCompiler implements ValueCompiler {
 
     public void pushFixnum(long l) {
         compiler.loadContext();
-        compiler.adapter.invokedynamic("fixnum", CodegenUtils.sig(JVM.OBJECT, ThreadContext.class), FixnumObjectSite.BOOTSTRAP, l);
+        literalSite(takeSharedField(), "fixnum", CodegenUtils.sig(JVM.OBJECT, ThreadContext.class), FixnumObjectSite.BOOTSTRAP, l);
     }
 
     public void pushFloat(double d) {
@@ -161,35 +162,37 @@ public class IndyValueCompiler implements ValueCompiler {
     }
 
     public void pushRange(Runnable begin, Runnable end, boolean exclusive) {
+        // begin and end push literals of their own, which must not take this range's field
+        String sharedField = takeSharedField();
         compiler.loadContext();
         begin.run();
         end.run();
-        compiler.adapter.invokedynamic("range", sig(RubyRange.class, ThreadContext.class, IRubyObject.class, IRubyObject.class), RangeObjectSite.BOOTSTRAP, exclusive ? 1 : 0);
+        literalSite(sharedField, "range", sig(RubyRange.class, ThreadContext.class, IRubyObject.class, IRubyObject.class), RangeObjectSite.BOOTSTRAP, exclusive ? 1 : 0);
     }
 
     public void pushRange(long begin, long end, boolean exclusive) {
         compiler.loadContext();
-        compiler.adapter.invokedynamic("range", sig(RubyRange.class, ThreadContext.class), RangeObjectSite.BOOTSTRAP_LONG_LONG, begin, end, exclusive ? 1 : 0);
+        literalSite(takeSharedField(), "range", sig(RubyRange.class, ThreadContext.class), RangeObjectSite.BOOTSTRAP_LONG_LONG, begin, end, exclusive ? 1 : 0);
     }
 
     public void pushEndlessRange(long end, boolean exclusive) {
         compiler.loadContext();
-        compiler.adapter.invokedynamic(RangeObjectSite.RANGE_ENDLESS, sig(RubyRange.class, ThreadContext.class), RangeObjectSite.BOOTSTRAP_LONG, end, exclusive ? 1 : 0);
+        literalSite(takeSharedField(), RangeObjectSite.RANGE_ENDLESS, sig(RubyRange.class, ThreadContext.class), RangeObjectSite.BOOTSTRAP_LONG, end, exclusive ? 1 : 0);
     }
 
     public void pushBeginlessRange(long begin, boolean exclusive) {
         compiler.loadContext();
-        compiler.adapter.invokedynamic(RangeObjectSite.RANGE_BEGINLESS, sig(RubyRange.class, ThreadContext.class), RangeObjectSite.BOOTSTRAP_LONG, begin, exclusive ? 1 : 0);
+        literalSite(takeSharedField(), RangeObjectSite.RANGE_BEGINLESS, sig(RubyRange.class, ThreadContext.class), RangeObjectSite.BOOTSTRAP_LONG, begin, exclusive ? 1 : 0);
     }
 
     public void pushRange(ByteList begin, int beginCR, ByteList end, int endCR, String file, int beginLine, int endLine, boolean exclusive) {
         compiler.loadContext();
-        compiler.adapter.invokedynamic("range", sig(RubyRange.class, ThreadContext.class), RangeObjectSite.BOOTSTRAP_STRING_STRING, RubyEncoding.decodeRaw(begin), begin.getEncoding().toString(), beginCR, RubyEncoding.decodeRaw(end), end.getEncoding().toString(), endCR, file, beginLine, endLine, exclusive ? 1 : 0);
+        literalSite(takeSharedField(), "range", sig(RubyRange.class, ThreadContext.class), RangeObjectSite.BOOTSTRAP_STRING_STRING, RubyEncoding.decodeRaw(begin), begin.getEncoding().toString(), beginCR, RubyEncoding.decodeRaw(end), end.getEncoding().toString(), endCR, file, beginLine, endLine, exclusive ? 1 : 0);
     }
 
     public void pushRegexp(ByteList source, int options) {
         compiler.loadContext();
-        compiler.adapter.invokedynamic("regexp", sig(RubyRegexp.class, ThreadContext.class), RegexpObjectSite.BOOTSTRAP, RubyEncoding.decodeRaw(source), source.getEncoding().toString(), options);
+        literalSite(takeSharedField(), "regexp", sig(RubyRegexp.class, ThreadContext.class), RegexpObjectSite.BOOTSTRAP, RubyEncoding.decodeRaw(source), source.getEncoding().toString(), options);
     }
 
     public void pushSymbol(final ByteList bytes) {
@@ -224,7 +227,7 @@ public class IndyValueCompiler implements ValueCompiler {
 
     public void pushBignum(BigInteger bigint) {
         compiler.loadContext();
-        compiler.adapter.invokedynamic("bignum", sig(RubyBignum.class, ThreadContext.class), BignumObjectSite.BOOTSTRAP, bigint.toString());
+        literalSite(takeSharedField(), "bignum", sig(RubyBignum.class, ThreadContext.class), BignumObjectSite.BOOTSTRAP, bigint.toString());
     }
 
     @Override
@@ -269,30 +272,63 @@ public class IndyValueCompiler implements ValueCompiler {
     @Override
     public void pushComplex(long value) {
         compiler.loadContext();
-        compiler.adapter.invokedynamic("complex", sig(RubyComplex.class, ThreadContext.class), ComplexObjectSite.BOOTSTRAP_LONG, value);
+        literalSite(takeSharedField(), "complex", sig(RubyComplex.class, ThreadContext.class), ComplexObjectSite.BOOTSTRAP_LONG, value);
     }
 
     @Override
     public void pushComplex(double value) {
         compiler.loadContext();
-        compiler.adapter.invokedynamic("complex", sig(RubyComplex.class, ThreadContext.class), ComplexObjectSite.BOOTSTRAP_DOUBLE, value);
+        literalSite(takeSharedField(), "complex", sig(RubyComplex.class, ThreadContext.class), ComplexObjectSite.BOOTSTRAP_DOUBLE, value);
     }
 
     @Override
     public void pushComplex(BigInteger value) {
         compiler.loadContext();
-        compiler.adapter.invokedynamic("complex", sig(RubyComplex.class, ThreadContext.class), ComplexObjectSite.BOOTSTRAP_BIGNUM, value.toString());
+        literalSite(takeSharedField(), "complex", sig(RubyComplex.class, ThreadContext.class), ComplexObjectSite.BOOTSTRAP_BIGNUM, value.toString());
     }
 
     @Override
     public void pushComplex(BigInteger numerator, BigInteger denominator) {
         compiler.loadContext();
-        compiler.adapter.invokedynamic("complex", sig(RubyComplex.class, ThreadContext.class), RationalObjectSite.BOOTSTRAP_COMPLEX, numerator.toString(), denominator.toString());
+        literalSite(takeSharedField(), "complex", sig(RubyComplex.class, ThreadContext.class), RationalObjectSite.BOOTSTRAP_COMPLEX, numerator.toString(), denominator.toString());
     }
 
     @Override
     public void pushRational(BigInteger numerator, BigInteger denominator) {
         compiler.loadContext();
-        compiler.adapter.invokedynamic("rational", sig(RubyRational.class, ThreadContext.class), RationalObjectSite.BOOTSTRAP, numerator.toString(), denominator.toString());
+        literalSite(takeSharedField(), "rational", sig(RubyRational.class, ThreadContext.class), RationalObjectSite.BOOTSTRAP, numerator.toString(), denominator.toString());
     }
+
+    @Override
+    public void pushSharedLiteral(String fieldName, Runnable push) {
+        sharedField = fieldName;
+        push.run();
+        if (sharedField != null) throw new IllegalStateException("no literal site took shared field " + fieldName);
+    }
+
+    private String takeSharedField() {
+        String field = sharedField;
+        sharedField = null;
+        return field;
+    }
+
+    /**
+     * Emit a literal's site. With a shared field, wrap the site's bootstrap in {@link SharedLiteralSite}: the first
+     * wrapped site to run builds the object and stores it in the field, and every site binds to the stored object.
+     */
+    private void literalSite(String sharedField, String name, String descriptor, Handle bootstrap, Object... args) {
+        if (sharedField == null) {
+            compiler.adapter.invokedynamic(name, descriptor, bootstrap, args);
+            return;
+        }
+
+        Object[] sharedArgs = new Object[args.length + 2];
+        sharedArgs[0] = sharedField;
+        sharedArgs[1] = bootstrap;
+        System.arraycopy(args, 0, sharedArgs, 2, args.length);
+        compiler.adapter.invokedynamic(name, descriptor, SharedLiteralSite.BOOTSTRAP, sharedArgs);
+    }
+
+    // set by pushSharedLiteral for the next literal site
+    private String sharedField;
 }
