@@ -41,6 +41,7 @@ import org.jruby.runtime.CallType;
 import org.jruby.runtime.ThreadContext;
 import org.jruby.runtime.builtin.IRubyObject;
 import org.jruby.runtime.callsite.CacheEntry;
+import org.jruby.runtime.callsite.LookupCache;
 
 public class JRubyCallSite extends MutableCallSite {
 
@@ -55,15 +56,16 @@ public class JRubyCallSite extends MutableCallSite {
     private final Signature fullSignature;
     private final int arity;
 
-    CacheEntry entry = CacheEntry.NULL_CACHE;
+    LookupCache entry;
     // times MathLinker bound this site; races only make the count inexact
     int binds;
 
-    JRubyCallSite(Lookup lookup, MethodType type, CallType callType, String file, int line, String name) {
+    JRubyCallSite(Lookup lookup, MethodType type, CallType callType, String file, int line, String name, LookupCache defaultCache) {
         super(type);
 
         this.name = name;
         this.callType = callType;
+        this.entry = defaultCache;
 
         Signature startSig;
         int argOffset;

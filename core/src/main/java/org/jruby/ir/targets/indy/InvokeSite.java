@@ -17,7 +17,6 @@ import org.jruby.RubyStruct;
 import org.jruby.RubySymbol;
 import org.jruby.anno.JRubyMethod;
 import org.jruby.internal.runtime.AbstractIRMethod;
-import org.jruby.internal.runtime.methods.AliasMethod;
 import org.jruby.internal.runtime.methods.AttrReaderMethod;
 import org.jruby.internal.runtime.methods.AttrWriterMethod;
 import org.jruby.internal.runtime.methods.CompiledIRMethod;
@@ -26,7 +25,6 @@ import org.jruby.internal.runtime.methods.DynamicMethod;
 import org.jruby.internal.runtime.methods.HandleMethod;
 import org.jruby.internal.runtime.methods.MixedModeIRMethod;
 import org.jruby.internal.runtime.methods.NativeCallMethod;
-import org.jruby.internal.runtime.methods.PartialDelegatingMethod;
 import org.jruby.ir.JIT;
 import org.jruby.ir.runtime.IRRuntimeHelpers;
 import org.jruby.ir.targets.SiteTracker;
@@ -39,9 +37,9 @@ import org.jruby.runtime.CallType;
 import org.jruby.runtime.Helpers;
 import org.jruby.runtime.ObjectAllocator;
 import org.jruby.runtime.ThreadContext;
-import org.jruby.runtime.Visibility;
 import org.jruby.runtime.builtin.IRubyObject;
 import org.jruby.runtime.callsite.CacheEntry;
+import org.jruby.runtime.callsite.LookupCache;
 import org.jruby.runtime.invokedynamic.InvocationLinker;
 import org.jruby.runtime.invokedynamic.JRubyCallSite;
 import org.jruby.runtime.ivars.FieldVariableAccessor;
@@ -108,6 +106,8 @@ public abstract class InvokeSite extends MutableCallSite {
     private boolean boundOnce;
     private boolean literalClosure;
     protected CacheEntry cache = CacheEntry.NULL_CACHE;
+
+    private static final CachingStrategy strategy = Options.INVOKEDYNAMIC_CACHING_STRATEGY.load();
 
     public static boolean testType(RubyClass original, IRubyObject self) {
         // naive test
@@ -780,51 +780,51 @@ public abstract class InvokeSite extends MutableCallSite {
 
     public IRubyObject invoke(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject[] args, Block block) throws Throwable {
         RubyClass selfClass = pollAndGetClass(context, self);
-        SwitchPoint switchPoint = (SwitchPoint) selfClass.getInvalidator().getData();
-        String methodName = this.methodName;
-        CacheEntry entry = selfClass.searchWithCache(methodName);
+        String id = methodName;
+        LookupCache cache = strategy.acquireCache(selfClass, id);
         MethodHandle mh;
         boolean passSymbol = false;
 
-        if (methodMissing(entry, caller)) {
-            entry = methodMissingEntry(context, selfClass, methodName, entry);
+        if (methodMissing(cache.cacheEntry(), caller)) {
+            cache = methodMissingEntry(context, selfClass, id, cache);
             // only pass symbol below if we be calling a user-defined method_missing (default ones do it for us)
-            passSymbol = !(entry.method instanceof RubyKernel.MethodMissingMethod ||
-                    entry.method instanceof Helpers.MethodMissingWrapper);
-            mh = buildGenericHandle(entry);
+            DynamicMethod method = cache.method();
+            passSymbol = !(method instanceof RubyKernel.MethodMissingMethod ||
+                    method instanceof Helpers.MethodMissingWrapper);
+            mh = buildGenericHandle(cache.cacheEntry());
         } else {
-            mh = buildHandle(context, self, args, entry);
+            mh = getHandle(context, self, args, cache.cacheEntry());
         }
 
-        finishBinding(entry, mh, self, selfClass, switchPoint);
+        finishBinding(cache.cacheEntry(), mh, self, selfClass, cache.switchPoints());
 
-        return performIndirectCall(context, self, args, block, methodName, passSymbol, entry);
+        return performIndirectCall(context, self, args, block, id, passSymbol, cache.cacheEntry());
     }
 
     public IRubyObject invoke(ThreadContext context, IRubyObject self, IRubyObject[] args, Block block) throws Throwable {
         RubyClass selfClass = pollAndGetClass(context, self);
-        SwitchPoint switchPoint = (SwitchPoint) selfClass.getInvalidator().getData();
-        String methodName = this.methodName;
-        CacheEntry entry = selfClass.searchWithCache(methodName);
+        String id = methodName;
+        LookupCache cache = strategy.acquireCache(selfClass, id);
         MethodHandle mh;
         boolean passSymbol = false;
 
-        if (methodMissing(entry)) {
-            entry = methodMissingEntry(context, selfClass, methodName, entry);
+        if (methodMissing(cache.cacheEntry())) {
+            cache = methodMissingEntry(context, selfClass, id, cache);
             // only pass symbol below if we be calling a user-defined method_missing (default ones do it for us)
-            passSymbol = !(entry.method instanceof RubyKernel.MethodMissingMethod ||
-                    entry.method instanceof Helpers.MethodMissingWrapper);
-            mh = buildGenericHandle(entry);
+            DynamicMethod method = cache.method();
+            passSymbol = !(method instanceof RubyKernel.MethodMissingMethod ||
+                    method instanceof Helpers.MethodMissingWrapper);
+            mh = buildGenericHandle(cache.cacheEntry());
         } else {
-            mh = buildHandle(context, self, args, entry);
+            mh = getHandle(context, self, args, cache.cacheEntry());
         }
 
-        finishBinding(entry, mh, self, selfClass, switchPoint);
+        finishBinding(cache.cacheEntry(), mh, self, selfClass, cache.switchPoints());
 
-        return performIndirectCall(context, self, args, block, methodName, passSymbol, entry);
+        return performIndirectCall(context, self, args, block, id, passSymbol, cache.cacheEntry());
     }
 
-    private CacheEntry methodMissingEntry(ThreadContext context, RubyClass selfClass, String methodName, CacheEntry entry) {
+    private LookupCache methodMissingEntry(ThreadContext context, RubyClass selfClass, String methodName, LookupCache cache) {
         // Test thresholds so we don't do this forever (#4596)
         if (testThresholds(selfClass) == CacheAction.FAIL) {
             logFail();
@@ -832,11 +832,11 @@ public abstract class InvokeSite extends MutableCallSite {
         } else {
             logMethodMissing();
         }
-        Visibility visibility = entry.method.getVisibility();
-        return Helpers.createMethodMissingEntry(context, selfClass, visibilityCallType, visibility, entry.token, methodName);
+        return Helpers.selectMethodMissingCache(context, selfClass, cache, methodName, visibilityCallType);
     }
 
-    private void finishBinding(CacheEntry entry, MethodHandle mh, IRubyObject self, RubyClass selfClass, SwitchPoint switchPoint) {
+    private void finishBinding(CacheEntry entry, MethodHandle mh, IRubyObject self,
+                                            RubyClass selfClass, SwitchPoint[] switchPoints) {
         if (literalClosure) {
             mh = Binder.from(mh.type())
                     .tryFinally(getBlockEscape(signature))
@@ -847,9 +847,18 @@ public abstract class InvokeSite extends MutableCallSite {
         SmartBinder baseBinder = SmartBinder.from(signature.changeReturn(void.class)).permute("context");
 
         // if target method takes keywords and we are passing them, set callInfo
-        boolean acceptsKeywords;
-        DynamicMethod method = entry.method;
+        if (flags == 0 || !acceptsKeywords(entry.method)) {
+            callInfoWrapper = baseBinder.invokeStaticQuiet(LOOKUP, ThreadContext.class, "clearCallInfo");
+        } else {
+            callInfoWrapper = baseBinder.append("flags", flags).invokeStaticQuiet(LOOKUP, IRRuntimeHelpers.class, "setCallInfo");
+        }
+        mh = foldArguments(mh, callInfoWrapper.handle());
 
+        updateInvocationTarget(mh, self, selfClass, entry.method, switchPoints);
+    }
+
+    private static boolean acceptsKeywords(DynamicMethod method) {
+        boolean acceptsKeywords;
         if (method instanceof AbstractIRMethod irMethod) {
             // Ruby methods handle clearing kwargs flags on their own
             acceptsKeywords = true;
@@ -865,15 +874,7 @@ public abstract class InvokeSite extends MutableCallSite {
         } else {
             acceptsKeywords = true;
         }
-
-        if (flags == 0 || !acceptsKeywords) {
-            callInfoWrapper = baseBinder.invokeStaticQuiet(LOOKUP, ThreadContext.class, "clearCallInfo");
-        } else {
-            callInfoWrapper = baseBinder.append("flags", flags).invokeStaticQuiet(LOOKUP, IRRuntimeHelpers.class, "setCallInfo");
-        }
-        mh = foldArguments(mh, callInfoWrapper.handle());
-
-        updateInvocationTarget(mh, self, selfClass, entry.method, switchPoint);
+        return acceptsKeywords;
     }
 
     private IRubyObject performIndirectCall(ThreadContext context, IRubyObject self, IRubyObject[] args, Block block, String methodName, boolean passSymbol, CacheEntry entry) {
@@ -1160,10 +1161,18 @@ public abstract class InvokeSite extends MutableCallSite {
         return binder.binder();
     }
 
-    protected MethodHandle getHandle(ThreadContext context, IRubyObject self, CacheEntry entry) throws Throwable {
+    protected MethodHandle getHandle(ThreadContext context, IRubyObject self, IRubyObject[] args, CacheEntry entry) throws Throwable {
         boolean blockGiven = signature.lastArgType() == Block.class;
 
-        MethodHandle mh = buildNewInstanceHandle(entry, self);
+        // handle specific type-checking methods if possible
+        MethodHandle mh = switch (methodName) {
+            case "is_a?", "kind_of?" -> tryToBuildKindOfHandle(context, entry, self, args);
+            case "===" -> tryToBuildCaseOpEqqHandle(context, entry, self, args);
+            case "respond_to?" -> tryToBuildRespondToHandle(context, entry, self, args);
+            default -> null;
+        };
+
+        if (mh == null) mh = buildNewInstanceHandle(entry, self);
         if (mh == null) mh = buildNotEqualHandle(context, entry, self);
         if (mh == null) mh = buildNativeHandle(entry, blockGiven);
         if (mh == null) mh = buildJavaFieldHandle(entry, self);
@@ -1172,6 +1181,8 @@ public abstract class InvokeSite extends MutableCallSite {
         if (mh == null) mh = buildAttrHandle(entry, self);
         if (mh == null) mh = buildAliasHandle(context, entry, self);
         if (mh == null) mh = buildStructHandle(entry);
+
+        // fall back to generic DynamicMethod.call invocation
         if (mh == null) mh = buildGenericHandle(entry);
 
         assert mh != null : "we should have a method handle of some sort by now";
@@ -1285,16 +1296,6 @@ public abstract class InvokeSite extends MutableCallSite {
         }
 
         return mh;
-    }
-
-    private MethodHandle buildHandle(ThreadContext context, IRubyObject self, IRubyObject[] args, CacheEntry entry) throws Throwable {
-        MethodHandle mh = switch (methodName) {
-            case "is_a?", "kind_of?" -> tryToBuildKindOfHandle(context, entry, self, args);
-            case "===" -> tryToBuildCaseOpEqqHandle(context, entry, self, args);
-            case "respond_to?" -> tryToBuildRespondToHandle(context, entry, self, args);
-            default -> null;
-        };
-        return mh != null ? mh : getHandle(context, self, entry);
     }
 
     /**
@@ -1489,9 +1490,16 @@ public abstract class InvokeSite extends MutableCallSite {
         MethodHandle mh = null;
         DynamicMethod method = entry.method;
 
-        if (method instanceof PartialDelegatingMethod delegate) {
-            DynamicMethod innerMethod = delegate.getRealMethod();
-            mh = getHandle(context, self, new CacheEntry(innerMethod, entry.sourceModule, entry.token));
+        // Both of these cases are disabled for different reasons:
+        // * The PartialDelegatingMethod logic, used to handle existing methods with a new visibility, does not consider
+        //   the original method's module's invalidation state, so changes to that module would not invalidate such calls.
+        // * The AliasMethod logic was previously disabled because it did not properly tweak the call path to pass alias
+        //   names and state through, and without being updated for the new chained SwitchPoint invalidation it has the
+        //   same issues as PartialDelegatingMethod.
+
+//        if (method instanceof PartialDelegatingMethod delegate) {
+//            DynamicMethod innerMethod = delegate.getRealMethod();
+//            mh = getHandle(context, self, new CacheEntry(innerMethod, entry.sourceModule, entry.token));
 //        } else if (method instanceof AliasMethod alias) {
 //            DynamicMethod innerMethod = alias.getRealMethod();
 //            String name = alias.getName();
@@ -1508,7 +1516,7 @@ public abstract class InvokeSite extends MutableCallSite {
 //            if (Options.INVOKEDYNAMIC_LOG_BINDING.load()) {
 //                LOG.info(name() + "\tbound directly through alias to " + Bootstrap.logMethod(method));
 //            }
-        }
+//        }
 
         return mh;
     }
@@ -1569,7 +1577,7 @@ public abstract class InvokeSite extends MutableCallSite {
      * bind and argument-juggling logic. Return a handle suitable for invoking
      * with the site's original method type.
      */
-    protected void updateInvocationTarget(MethodHandle target, IRubyObject self, RubyModule testClass, DynamicMethod method, SwitchPoint switchPoint) {
+    protected void updateInvocationTarget(MethodHandle target, IRubyObject self, RubyModule testClass, DynamicMethod method, SwitchPoint... switchPoints) {
         MethodHandle result;
 
         CacheAction cacheAction = testThresholds(testClass);
@@ -1583,13 +1591,13 @@ public abstract class InvokeSite extends MutableCallSite {
             case PIC:
                 // stack it up into a PIC
                 logPic(method);
-                result = wrapWithGuards(target, self, testClass, switchPoint, getTarget());
+                result = wrapWithGuards(target, self, testClass, getTarget(), switchPoints);
                 break;
             case REBIND:
             case BIND:
                 // wipe out site with this new type and method
                 logBind(cacheAction);
-                result = wrapWithGuards(target, self, testClass, switchPoint, this.fallback);
+                result = wrapWithGuards(target, self, testClass, this.fallback, switchPoints);
                 break;
             default:
                 throw new RuntimeException("invalid cache action: " + cacheAction);
@@ -1598,14 +1606,14 @@ public abstract class InvokeSite extends MutableCallSite {
         setTarget(result);
     }
 
-    private MethodHandle wrapWithGuards(MethodHandle target, IRubyObject self, RubyModule testClass, SwitchPoint switchPoint, MethodHandle fallback) {
+    private MethodHandle wrapWithGuards(MethodHandle target, IRubyObject self, RubyModule testClass, MethodHandle fallback, SwitchPoint[] switchPoints) {
         MethodHandle result;
         SmartHandle test = testTarget(self, testClass);
 
         result = MethodHandles.guardWithTest(test.handle(), target, fallback);
-
-        // wrap in switchpoint for mutation invalidation
-        result = switchPoint.guardWithTest(result, fallback);
+        for (SwitchPoint switchPoint : switchPoints) {
+            result = switchPoint.guardWithTest(result, fallback);
+        }
 
         tracker.addType(testClass.id);
         return result;

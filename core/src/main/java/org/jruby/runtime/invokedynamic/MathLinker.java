@@ -45,6 +45,7 @@ import org.jruby.RubyFixnum;
 import org.jruby.RubyFloat;
 import org.jruby.RubyNumeric;
 import org.jruby.ir.targets.indy.Bootstrap;
+import org.jruby.ir.targets.indy.CachingStrategy;
 import org.jruby.ir.targets.indy.InvokeSite;
 import org.jruby.ir.targets.indy.SelfInvokeSite;
 import org.jruby.ir.targets.simple.NormalInvokeSite;
@@ -53,6 +54,7 @@ import org.jruby.runtime.MethodIndex;
 import org.jruby.runtime.ThreadContext;
 import org.jruby.runtime.builtin.IRubyObject;
 import org.jruby.runtime.callsite.CacheEntry;
+import org.jruby.runtime.callsite.LookupCache;
 import org.jruby.util.JavaNameMangler;
 import org.jruby.util.StringSupport;
 import org.jruby.util.cli.Options;
@@ -112,7 +114,7 @@ public class MathLinker {
 
     public static CallSite fixnumOperatorBootstrap(Lookup lookup, String name, MethodType type, long value, int callType, String file, int line) throws NoSuchMethodException, IllegalAccessException {
         String operator = JavaNameMangler.demangleMethodName(StringSupport.split(name, ':').get(1));
-        JRubyCallSite site = new JRubyCallSite(lookup, type, CALL_TYPES[callType], file, line, operator);
+        JRubyCallSite site = new JRubyCallSite(lookup, type, CALL_TYPES[callType], file, line, operator, LookupCache.NULL_CACHE);
 
         MethodHandle target = FIXNUM_OPERATOR;
         target = insertArguments(target, 3, site, value);
@@ -139,41 +141,22 @@ public class MathLinker {
     // normal call site otherwise.
     public static CallSite fixnumBinaryOperatorBootstrap(Lookup lookup, String name, MethodType type, int flags, String file, int line) {
         String operator = JavaNameMangler.demangleMethodName(StringSupport.split(name, ':').get(1));
-        JRubyCallSite site = new JRubyCallSite(lookup, type, CallType.NORMAL, file, line, operator);
+        JRubyCallSite site = new JRubyCallSite(lookup, type, CallType.NORMAL, file, line, operator, LookupCache.NULL_CACHE);
 
         site.setTarget(insertArguments(FIXNUM_BINARY_OPERATOR, 4, site, flags));
         return site;
     }
 
-    public static IRubyObject fixnumBinaryOperator(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject arg, JRubyCallSite site, int flags) throws Throwable {
-        String operator = site.name;
+    public static CallSite floatOperatorBootstrap(Lookup lookup, String name, MethodType type, double value, int callType, String file, int line) throws NoSuchMethodException, IllegalAccessException {
+        String operator = JavaNameMangler.demangleMethodName(StringSupport.split(name, ':').get(1));
+        JRubyCallSite site = new JRubyCallSite(lookup, type, CALL_TYPES[callType], file, line, operator, LookupCache.NULL_CACHE);
 
-        // get the SwitchPoint before the method lookup, so a later redefinition invalidates the bound target
-        SwitchPoint switchPoint = (SwitchPoint) context.runtime.getFixnum().getInvalidator().getData();
+        MethodHandle target = FLOAT_OPERATOR;
 
-        MethodHandle fallback = NormalInvokeSite.newSite(LOOKUP, operator, site.type(), false, flags, site.file(), site.line()).dynamicInvoker();
-        MethodHandle target;
-
-        CacheEntry entry = searchWithCache(operator, caller, self.getMetaClass(), site);
-
-        if (!(self instanceof RubyFixnum) || !(arg instanceof RubyFixnum) || entry == null || !entry.method.isBuiltin()) {
-            target = fallback;
-
-            if (LOG_BINDING) LOG.debug(operator + "\tFixnum binary operation at site #" + site.siteID + " (" + site.file() + ":" + site.line() + ") bound to normal invocation");
-        } else {
-            String name = "fixnum_" + MethodIndex.getFastFixnumOpsMethod(operator);
-
-            target = lookup().findStatic(MathLinker.class, name, methodType(IRubyObject.class, ThreadContext.class, IRubyObject.class, IRubyObject.class, long.class));
-            target = filterArguments(target, 3, FIXNUM_VALUE);
-            target = guardWithTest(FIXNUMS_TEST, target, fallback);
-            target = switchPoint.guardWithTest(target, relinkOrFallback(site, insertArguments(FIXNUM_BINARY_OPERATOR, 4, site, flags), fallback));
-
-            if (LOG_BINDING) LOG.debug(name + "\tFixnum binary operation at site #" + site.siteID + " (" + site.file() + ":" + site.line() + ") bound directly");
-        }
+        target = insertArguments(target, 3, site, value);
 
         site.setTarget(target);
-
-        return (IRubyObject) target.invokeWithArguments(context, caller, self, arg);
+        return site;
     }
 
     // After a method change, bind the site again with a new SwitchPoint, up to invokedynamic.maxfail times
@@ -189,35 +172,50 @@ public class MathLinker {
         return ((RubyFixnum) fixnum).getValue();
     }
 
-    public static CallSite floatOperatorBootstrap(Lookup lookup, String name, MethodType type, double value, int callType, String file, int line) throws NoSuchMethodException, IllegalAccessException {
-        String operator = JavaNameMangler.demangleMethodName(StringSupport.split(name, ':').get(1));
-        JRubyCallSite site = new JRubyCallSite(lookup, type, CALL_TYPES[callType], file, line, operator);
+    public static IRubyObject fixnumBinaryOperator(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject arg, JRubyCallSite site, int flags) throws Throwable {
+        String operator = site.name;
 
-        MethodHandle target = FLOAT_OPERATOR;
+        MethodHandle fallback = NormalInvokeSite.newSite(LOOKUP, operator, site.type(), false, flags, site.file(), site.line()).dynamicInvoker();
+        MethodHandle target;
 
-        target = insertArguments(target, 3, site, value);
+        LookupCache cache = searchWithCache(operator, caller, self.getMetaClass(), site);
+
+        if (!(self instanceof RubyFixnum) || !(arg instanceof RubyFixnum) || cache == null || !cache.method().isBuiltin()) {
+            target = fallback;
+
+            if (LOG_BINDING) LOG.debug(operator + "\tFixnum binary operation at site #" + site.siteID + " (" + site.file() + ":" + site.line() + ") bound to normal invocation");
+        } else {
+            String name = "fixnum_" + MethodIndex.getFastFixnumOpsMethod(operator);
+
+            target = lookup().findStatic(MathLinker.class, name, methodType(IRubyObject.class, ThreadContext.class, IRubyObject.class, IRubyObject.class, long.class));
+            target = filterArguments(target, 3, FIXNUM_VALUE);
+            target = guardWithTest(FIXNUMS_TEST, target, fallback);
+            for (SwitchPoint switchPoint : cache.switchPoints()) {
+                target = switchPoint.guardWithTest(target, fallback);
+            }
+
+            if (LOG_BINDING) LOG.debug(name + "\tFixnum binary operation at site #" + site.siteID + " (" + site.file() + ":" + site.line() + ") bound directly");
+        }
 
         site.setTarget(target);
-        return site;
+
+        return (IRubyObject) target.invokeWithArguments(context, caller, self, arg);
     }
-    
+
     public static IRubyObject fixnumOperator(ThreadContext context, IRubyObject caller, IRubyObject self, JRubyCallSite site, long value) throws Throwable {
-        Ruby runtime = context.runtime;
         String operator = site.name;
 
         MethodHandle target = null;
 
-        RubyClass classFixnum = runtime.getFixnum();
-        SwitchPoint switchPoint = (SwitchPoint) classFixnum.getInvalidator().getData();
-
         MethodHandle fallback = fallback(site, asFixnum(context, value));
 
-        CacheEntry entry = searchWithCache(operator, caller, self.getMetaClass(), site);
+        LookupCache entry = searchWithCache(operator, caller, self.getMetaClass(), site);
 
-        if (!(self instanceof RubyFixnum) || entry == null || !entry.method.isBuiltin()) {
+        if (!(self instanceof RubyFixnum) || entry == null || !entry.method().isBuiltin()) {
             site.setTarget(target = fallback); // invalid - fallback on slow-path
 
-            if (LOG_BINDING) LOG.debug(site.name + "\tFixnum operation at site #" + site.siteID + " (" + site.file() + ":" + site.line() + ") bound to normal invocation");
+            if (LOG_BINDING)
+                LOG.debug(site.name + "\tFixnum operation at site #" + site.siteID + " (" + site.file() + ":" + site.line() + ") bound to normal invocation");
         } else {
             String opMethod = MethodIndex.getFastFixnumOpsMethod(operator);
             String name = "fixnum_" + opMethod;
@@ -237,13 +235,79 @@ public class MathLinker {
 
             // confirm it's still a Fixnum
             target = guardWithTest(FIXNUM_TEST_ARG_2_TO_0, target, fallback);
-            target = switchPoint.guardWithTest(target, relinkOrFallback(site, insertArguments(FIXNUM_OPERATOR, 3, site, value), fallback));
+            // update fallback as needed for SwitchPoint rebinding
+            fallback = relinkOrFallback(site, insertArguments(FIXNUM_OPERATOR, 3, site, value), fallback);
+            for (SwitchPoint switchPoint : entry.switchPoints()) {
+                target = switchPoint.guardWithTest(target, fallback);
+            }
             site.setTarget(target);
 
-            if (LOG_BINDING) LOG.debug(name + "\tFixnum operation at site #" + site.siteID + " (" + site.file() + ":" + site.line() + ") bound directly");
+            if (LOG_BINDING)
+                LOG.debug(name + "\tFixnum operation at site #" + site.siteID + " (" + site.file() + ":" + site.line() + ") bound directly");
         }
-        
+
         return (IRubyObject) target.invokeWithArguments(context, caller, self);
+    }
+
+    public static IRubyObject floatOperator(ThreadContext context, IRubyObject caller, IRubyObject self, JRubyCallSite site, double value) throws Throwable {
+        Ruby runtime = context.runtime;
+        String operator = site.name;
+
+        MethodHandle target;
+
+        MethodHandle fallback = fallback(site, runtime.newFloat(value));
+
+        LookupCache entry = searchWithCache(operator, caller, self.getMetaClass(), site);
+
+        if (!(self instanceof RubyFloat) || entry == null || !entry.method().isBuiltin()) {
+            site.setTarget(target = fallback); // invalid - fallback on slow-path
+
+            if (LOG_BINDING)
+                LOG.debug(site.name + "\tFloat operation at site #" + site.siteID + " (" + site.file() + ":" + site.line() + ") bound to normal invocation");
+        } else {
+            String opMethod = MethodIndex.getFastFloatOpsMethod(operator);
+            String name = "float_" + opMethod;
+
+            target = findTargetImpl(name, IRubyObject.class, value);
+
+            // confirm it's still a Float
+            target = guardWithTest(FLOAT_TEST_ARG_2_TO_0, target, fallback);
+            // update fallback as needed for SwitchPoint rebinding
+            fallback = relinkOrFallback(site, insertArguments(FLOAT_OPERATOR, 3, site, value), fallback);
+            for (SwitchPoint switchPoint : entry.switchPoints()) {
+                target = switchPoint.guardWithTest(target, fallback);
+            }
+            site.setTarget(target);
+
+            if (LOG_BINDING)
+                LOG.debug(name + "\tFloat operation at site #" + site.siteID + " (" + site.file() + ":" + site.line() + ") bound directly");
+        }
+
+        return (IRubyObject) target.invokeWithArguments(context, caller, self);
+    }
+
+    public static IRubyObject callMethod(ThreadContext context, IRubyObject caller, IRubyObject self, JRubyCallSite site, RubyNumeric value) {
+        String operator = site.name;
+        RubyClass selfClass = InvokeDynamicSupport.pollAndGetClass(context, self);
+        LookupCache entry = searchWithCache(operator, caller, selfClass, site);
+        if (entry == null || entry.method().isUndefined()) { // method_missing
+            return InvokeDynamicSupport.callMethodMissing(CacheEntry.NULL_CACHE, site.callType, context, self, operator, value);
+        }
+        return entry.method().call(context, self, entry.sourceModule(), operator, value);
+    }
+
+    private static final CachingStrategy strategy = Options.INVOKEDYNAMIC_CACHING_STRATEGY.load();
+
+    private static LookupCache searchWithCache(final String operator, IRubyObject caller, RubyClass selfClass, JRubyCallSite site) {
+        LookupCache cache = site.entry;
+        if (!cache.typeOk(selfClass)) {
+            cache = strategy.acquireCache(selfClass, operator);
+            if (InvokeDynamicSupport.methodMissing(cache.cacheEntry(), site.callType, operator, caller)) {
+                return null; // TODO rework method-missing
+            }
+            site.entry = cache;
+        }
+        return cache;
     }
 
     // The slow path for an operator site, used when the receiver isn't a Fixnum or Float or the operator has been
@@ -357,40 +421,6 @@ public class MathLinker {
     public static IRubyObject fixnum_op_minus_two(ThreadContext context, IRubyObject caller, IRubyObject self) throws Throwable {
         return ((RubyFixnum)self).op_minus_two(context);
     }
-    
-    public static IRubyObject floatOperator(ThreadContext context, IRubyObject caller, IRubyObject self, JRubyCallSite site, double value) throws Throwable {
-        Ruby runtime = context.runtime;
-        String operator = site.name;
-
-        MethodHandle target;
-
-        MethodHandle fallback = fallback(site, runtime.newFloat(value));
-
-        RubyClass classFloat = runtime.getFloat();
-        SwitchPoint switchPoint = (SwitchPoint) classFloat.getInvalidator().getData();
-
-        CacheEntry entry = searchWithCache(operator, caller, self.getMetaClass(), site);
-
-        if (!(self instanceof RubyFloat) || entry == null || !entry.method.isBuiltin()) {
-            site.setTarget(target = fallback); // invalid - fallback on slow-path
-
-            if (LOG_BINDING) LOG.debug(site.name + "\tFloat operation at site #" + site.siteID + " (" + site.file() + ":" + site.line() + ") bound to normal invocation");
-        } else {
-            String opMethod = MethodIndex.getFastFloatOpsMethod(operator);
-            String name = "float_" + opMethod;
-
-            target = findTargetImpl(name, IRubyObject.class, value);
-
-            // confirm it's still a Float
-            target = guardWithTest(FLOAT_TEST_ARG_2_TO_0, target, fallback);
-            target = switchPoint.guardWithTest(target, relinkOrFallback(site, insertArguments(FLOAT_OPERATOR, 3, site, value), fallback));
-            site.setTarget(target);
-
-            if (LOG_BINDING) LOG.debug(name + "\tFloat operation at site #" + site.siteID + " (" + site.file() + ":" + site.line() + ") bound directly");
-        }
-        
-        return (IRubyObject) target.invokeWithArguments(context, caller, self);
-    }
 
     static boolean floatTest(IRubyObject self) {
         return self instanceof RubyFloat;
@@ -452,27 +482,5 @@ public class MathLinker {
         type = type.insertParameterTypes(3, double.class);
         MethodHandle target = lookup().findStatic(MathLinker.class, name, type);
         return insertArguments(target, 3, value);
-    }
-
-    private static IRubyObject callMethod(ThreadContext context, IRubyObject caller, IRubyObject self, JRubyCallSite site, RubyNumeric value) {
-        String operator = site.name;
-        RubyClass selfClass = InvokeDynamicSupport.pollAndGetClass(context, self);
-        CacheEntry entry = searchWithCache(operator, caller, selfClass, site);
-        if (entry == null) { // method_missing
-            return InvokeDynamicSupport.callMethodMissing(CacheEntry.NULL_CACHE, site.callType, context, self, operator, value);
-        }
-        return entry.method.call(context, self, entry.sourceModule, operator, value);
-    }
-
-    private static CacheEntry searchWithCache(final String operator, IRubyObject caller, RubyClass selfClass, JRubyCallSite site) {
-        CacheEntry entry = site.entry;
-        if (!entry.typeOk(selfClass)) {
-            entry = selfClass.searchWithCache(operator);
-            if (InvokeDynamicSupport.methodMissing(entry, site.callType, operator, caller)) {
-                return null; // TODO rework method-missing
-            }
-            site.entry = entry;
-        }
-        return entry;
     }
 }

@@ -33,6 +33,8 @@
 
 package org.jruby;
 
+import java.lang.invoke.SwitchPoint;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -85,6 +87,12 @@ public class IncludedModuleWrapper extends IncludedModule {
     @Override
     public boolean isPrepended() {
         return origin.hasPrepends();
+    }
+
+    @Override
+    protected DynamicMethod findMethodForLookupCache(String id, List<SwitchPoint> switchPoints) {
+        switchPoints.add(origin.switchPointInvalidator.getSwitchPoint());
+        return searchMethodCommon(id);
     }
 
     @Override

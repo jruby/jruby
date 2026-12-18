@@ -12,9 +12,7 @@ public class CacheEntry {
     public final int token;
 
     public CacheEntry(DynamicMethod method, int token) {
-        this.method = method;
-        this.sourceModule = method.getImplementationClass();
-        this.token = token;
+        this(method, method.getImplementationClass(), token);
     }
 
     public CacheEntry(DynamicMethod method, RubyModule source, int token) {
