@@ -25,6 +25,10 @@ describe "Regexp#inspect" do
     //e.inspect.should == "//"
   end
 
+  it "escapes non-ASCII characters when the Regexp's encoding is not the default external encoding" do
+    Regexp.new("\xE9".dup.force_encoding(Encoding::ISO_8859_1)).inspect.should == "/\\xE9/"
+  end
+
   it "correctly escapes forward slashes /" do
     Regexp.new("/foo/bar").inspect.should == "/\\/foo\\/bar/"
     Regexp.new("/foo/bar[/]").inspect.should == "/\\/foo\\/bar[\\/]/"

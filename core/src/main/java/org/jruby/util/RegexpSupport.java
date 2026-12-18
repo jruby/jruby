@@ -26,11 +26,18 @@
 
 package org.jruby.util;
 
+import java.nio.charset.StandardCharsets;
+
 import org.jcodings.Encoding;
 import org.jcodings.specific.ASCIIEncoding;
 import org.jcodings.specific.USASCIIEncoding;
 import org.jcodings.specific.UTF8Encoding;
 import org.jruby.Ruby;
+import org.jruby.RubyString;
+import org.jruby.anno.CRuby;
+import org.jruby.exceptions.RaiseException;
+import org.jruby.runtime.builtin.IRubyObject;
+import org.jruby.util.io.EncodingUtils;
 
 import static org.jruby.api.Error.argumentError;
 
@@ -193,8 +200,29 @@ public class RegexpSupport {
 
     // rb_enc_reg_raise
     public static void raiseRegexpError(Ruby runtime, ByteList bytes, Encoding enc, RegexpOptions options, String err) {
-        // TODO: we loose encoding information here, fix it
-        throw runtime.newRegexpError(err + ": " + regexpDescription(runtime, bytes, options, enc));
+        // Read the cause before making the exception, as Ruby#newRaiseException does.
+        IRubyObject cause = runtime.getCurrentContext().getErrorInfo();
+        RaiseException exception = RaiseException.from(runtime, runtime.getRegexpError(),
+                regexpErrorDescription(runtime, bytes, enc, options, err));
+        if (cause != null && !cause.isNil()) exception.getException().setCause(cause);
+        throw exception;
+    }
+
+    // The message is in the Regexp's encoding, so its source is not decoded twice. CRuby uses that encoding even when
+    // it is not ASCII-compatible (UTF-16LE, dummy encodings), but its error printer then shows only the class name and
+    // JRuby's would decode the ASCII message as UTF-16. Use US-ASCII there, as rb_reg_desc does for #inspect.
+    @CRuby(value = "rb_enc_reg_error_desc", file = "re.c")
+    private static RubyString regexpErrorDescription(Ruby runtime, ByteList bytes, Encoding enc, RegexpOptions options, String err) {
+        Encoding messageEnc = EncodingUtils.encAsciicompat(enc) ? enc : USASCIIEncoding.INSTANCE;
+        ByteList description = new ByteList(err.getBytes(StandardCharsets.UTF_8), messageEnc);
+        Encoding resultEnc = runtime.getDefaultInternalEncoding();
+        if (resultEnc == null) resultEnc = runtime.getDefaultExternalEncoding();
+
+        description.append(new byte[] { ':', ' ', '/' });
+        appendRegexpString(runtime, description, bytes.getUnsafeBytes(), bytes.getBegin(), bytes.getRealSize(), enc, resultEnc);
+        description.append((byte) '/');
+        appendOptions(description, options);
+        return RubyString.newString(runtime, description);
     }
 
     @Deprecated(since = "10.0.0.0")
@@ -210,9 +238,10 @@ public class RegexpSupport {
         return regexpDescription(runtime, s, start, len, options, enc);
     }
 
+    @CRuby(value = "rb_reg_desc", file = "re.c")
     private static ByteList regexpDescription(Ruby runtime, byte[] s, int start, int len, RegexpOptions options, Encoding enc) {
         ByteList description = new ByteList();
-        description.setEncoding(enc);
+        description.setEncoding(EncodingUtils.encAsciicompat(enc) ? enc : USASCIIEncoding.INSTANCE);
         description.append((byte)'/');
         Encoding resultEnc = runtime.getDefaultInternalEncoding();
         if (resultEnc == null) resultEnc = runtime.getDefaultExternalEncoding();
@@ -229,78 +258,83 @@ public class RegexpSupport {
         appendRegexpString(runtime, to, bytes, start, len, enc, resEnc);
     }
 
+    /**
+     * Append the source of a Regexp to its description, escaping it as CRuby does.
+     */
+    @CRuby(value = "rb_reg_expr_str", file = "re.c")
     public static void appendRegexpString(Ruby runtime, ByteList to, byte[] bytes, int start, int len, Encoding enc, Encoding resEnc) {
-        int p = start;
-        int end = p + len;
+        final int term = '/';
+        final int end = start + len;
+        final int[] clen = new int[1];
         boolean needEscape = false;
-        while (p < end) {
-            final int c;
-            final int cl;
-            if (enc.isAsciiCompatible()) {
-                cl = 1;
-                c = bytes[p] & 0xff;
-            } else {
-                cl = StringSupport.preciseLength(enc, bytes, p, end);
-                c = enc.mbcToCode(bytes, p, end);
-            }
 
-            if (!Encoding.isAscii(c)) {
-                p += StringSupport.length(enc, bytes, p, end);
-            } else if (c != '/' && enc.isPrint(c)) {
-                p += cl;
-            } else {
-                needEscape = true;
-                break;
+        if (EncodingUtils.encAsciicompat(enc) && isCodeRangeClean(StringSupport.codeRangeScan(enc, bytes, start, len))) {
+            int p = start;
+            while (p < end) {
+                int c = EncodingUtils.encAscget(bytes, p, end, clen, enc);
+                if (c == -1) {
+                    if (enc == resEnc) {
+                        p += StringSupport.length(enc, bytes, p, end);
+                    } else {
+                        needEscape = true;
+                        break;
+                    }
+                } else if (c != term && enc.isPrint(c)) {
+                    p += clen[0];
+                } else {
+                    needEscape = true;
+                    break;
+                }
             }
+        } else {
+            needEscape = true;
         }
+
         if (!needEscape) {
             to.append(bytes, start, len);
-        } else {
-            boolean isUnicode = enc.isUnicode();
-            p = start;
-            while (p < end) {
-                final int c;
-                final int cl;
-                if (enc.isAsciiCompatible()) {
-                    cl = 1;
-                    c = bytes[p] & 0xff;
-                } else {
-                    cl = StringSupport.preciseLength(enc, bytes, p, end);
-                    c = enc.mbcToCode(bytes, p, end);
-                }
-
-                if (c == '\\' && p + cl < end) {
-                    int n = cl + StringSupport.length(enc, bytes, p + cl, end);
-                    to.append(bytes, p, n);
-                    p += n;
-                    continue;
-                } else if (c == '/') {
-                    to.append((byte) '\\');
-                    to.append(bytes, p, cl);
-                } else if (!Encoding.isAscii(c)) {
-                    int l = StringSupport.preciseLength(enc, bytes, p, end);
-                    if (l <= 0) {
-                        l = 1;
-                        Sprintf.sprintf(runtime, to, "\\x%02X", c);
-                    } else if (resEnc != null) {
-                        int code = enc.mbcToCode(bytes, p, end);
-                        Sprintf.sprintf(runtime, to , StringSupport.escapedCharFormat(code, isUnicode), code);
-                    } else {
-                        to.append(bytes, p, l);
-                    }
-                    p += l;
-
-                    continue;
-                } else if (enc.isPrint(c)) {
-                    to.append(bytes, p, cl);
-                } else if (!enc.isSpace(c)) {
-                    Sprintf.sprintf(runtime, to, "\\x%02X", c);
-                } else {
-                    to.append(bytes, p, cl);
-                }
-                p += cl;
-            }
+            return;
         }
+
+        // CRuby's dummy encodings read bytes like ASCII-8BIT. In jcodings, UTF-16 and UTF-32 read them as UTF-16BE
+        // and UTF-32BE, which would split or join bytes differently.
+        if (enc.isDummy()) enc = ASCIIEncoding.INSTANCE;
+        boolean unicode = enc.isUnicode();
+        int p = start;
+        while (p < end) {
+            int c = EncodingUtils.encAscget(bytes, p, end, clen, enc);
+            int cl = clen[0];
+            if (c == '\\' && p + cl < end) {
+                int n = cl + StringSupport.length(enc, bytes, p + cl, end);
+                to.append(bytes, p, n);
+                p += n;
+                continue;
+            } else if (c == -1) {
+                cl = StringSupport.preciseLength(enc, bytes, p, end);
+                if (!StringSupport.MBCLEN_CHARFOUND_P(cl)) {
+                    cl = 1;
+                    Sprintf.sprintf(runtime, to, "\\x%02X", bytes[p] & 0xff);
+                } else if (resEnc != null) {
+                    int code = enc.mbcToCode(bytes, p, end);
+                    Sprintf.sprintf(runtime, to, StringSupport.escapedCharFormat(code, unicode), code);
+                } else {
+                    to.append(bytes, p, StringSupport.MBCLEN_CHARFOUND_LEN(cl));
+                }
+            } else if (c == term) {
+                to.append((byte) '\\');
+                to.append(bytes, p, cl);
+            } else if (enc.isPrint(c)) {
+                to.append(bytes, p, cl);
+            } else if (!enc.isSpace(c)) {
+                Sprintf.sprintf(runtime, to, "\\x%02X", c);
+            } else {
+                to.append(bytes, p, cl);
+            }
+            p += cl;
+        }
+    }
+
+    private static boolean isCodeRangeClean(int cr) {
+        return cr == StringSupport.CR_7BIT || cr == StringSupport.CR_VALID;
     }
 
     // option_to_str
