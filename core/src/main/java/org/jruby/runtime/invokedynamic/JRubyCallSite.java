@@ -41,8 +41,9 @@ import org.jruby.runtime.CallType;
 import org.jruby.runtime.ThreadContext;
 import org.jruby.runtime.builtin.IRubyObject;
 import org.jruby.runtime.callsite.CacheEntry;
+import org.jruby.runtime.callsite.LookupCache;
 
-public class JRubyCallSite<CacheType> extends MutableCallSite {
+public class JRubyCallSite extends MutableCallSite {
 
     public static final AtomicLong SITE_ID = new AtomicLong(1);
 
@@ -55,9 +56,9 @@ public class JRubyCallSite<CacheType> extends MutableCallSite {
     private final Signature fullSignature;
     private final int arity;
 
-    CacheType entry;
+    LookupCache entry;
 
-    JRubyCallSite(Lookup lookup, MethodType type, CallType callType, String file, int line, String name, CacheType defaultCache) {
+    JRubyCallSite(Lookup lookup, MethodType type, CallType callType, String file, int line, String name, LookupCache defaultCache) {
         super(type);
 
         this.name = name;

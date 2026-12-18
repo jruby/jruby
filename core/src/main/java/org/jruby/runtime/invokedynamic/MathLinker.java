@@ -114,7 +114,7 @@ public class MathLinker {
 
     public static CallSite fixnumOperatorBootstrap(Lookup lookup, String name, MethodType type, long value, int callType, String file, int line) throws NoSuchMethodException, IllegalAccessException {
         String operator = JavaNameMangler.demangleMethodName(StringSupport.split(name, ':').get(1));
-        JRubyCallSite site = new JRubyCallSite<>(lookup, type, CALL_TYPES[callType], file, line, operator, LookupCache.NULL_CACHE);
+        JRubyCallSite site = new JRubyCallSite(lookup, type, CALL_TYPES[callType], file, line, operator, LookupCache.NULL_CACHE);
 
         MethodHandle target = FIXNUM_OPERATOR;
         target = insertArguments(target, 3, site, value);
@@ -141,7 +141,7 @@ public class MathLinker {
     // normal call site otherwise.
     public static CallSite fixnumBinaryOperatorBootstrap(Lookup lookup, String name, MethodType type, int flags, String file, int line) {
         String operator = JavaNameMangler.demangleMethodName(StringSupport.split(name, ':').get(1));
-        JRubyCallSite site = new JRubyCallSite<>(lookup, type, CallType.NORMAL, file, line, operator, LookupCache.NULL_CACHE);
+        JRubyCallSite site = new JRubyCallSite(lookup, type, CallType.NORMAL, file, line, operator, LookupCache.NULL_CACHE);
 
         site.setTarget(insertArguments(FIXNUM_BINARY_OPERATOR, 4, site, flags));
         return site;
@@ -149,7 +149,7 @@ public class MathLinker {
 
     public static CallSite floatOperatorBootstrap(Lookup lookup, String name, MethodType type, double value, int callType, String file, int line) throws NoSuchMethodException, IllegalAccessException {
         String operator = JavaNameMangler.demangleMethodName(StringSupport.split(name, ':').get(1));
-        JRubyCallSite site = new JRubyCallSite<>(lookup, type, CALL_TYPES[callType], file, line, operator, LookupCache.NULL_CACHE);
+        JRubyCallSite site = new JRubyCallSite(lookup, type, CALL_TYPES[callType], file, line, operator, LookupCache.NULL_CACHE);
 
         MethodHandle target = FLOAT_OPERATOR;
 
@@ -167,7 +167,7 @@ public class MathLinker {
         return ((RubyFixnum) fixnum).getValue();
     }
 
-    public static IRubyObject fixnumBinaryOperator(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject arg, JRubyCallSite<LookupCache> site, int flags) throws Throwable {
+    public static IRubyObject fixnumBinaryOperator(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject arg, JRubyCallSite site, int flags) throws Throwable {
         String operator = site.name;
 
         MethodHandle fallback = NormalInvokeSite.newSite(LOOKUP, operator, site.type(), false, flags, site.file(), site.line()).dynamicInvoker();
@@ -197,7 +197,7 @@ public class MathLinker {
         return (IRubyObject) target.invokeWithArguments(context, caller, self, arg);
     }
 
-    public static IRubyObject fixnumOperator(ThreadContext context, IRubyObject caller, IRubyObject self, JRubyCallSite<LookupCache> site, long value) throws Throwable {
+    public static IRubyObject fixnumOperator(ThreadContext context, IRubyObject caller, IRubyObject self, JRubyCallSite site, long value) throws Throwable {
         String operator = site.name;
 
         MethodHandle target = null;
@@ -242,7 +242,7 @@ public class MathLinker {
         return (IRubyObject) target.invokeWithArguments(context, caller, self);
     }
 
-    public static IRubyObject floatOperator(ThreadContext context, IRubyObject caller, IRubyObject self, JRubyCallSite<LookupCache> site, double value) throws Throwable {
+    public static IRubyObject floatOperator(ThreadContext context, IRubyObject caller, IRubyObject self, JRubyCallSite site, double value) throws Throwable {
         Ruby runtime = context.runtime;
         String operator = site.name;
 
@@ -277,7 +277,7 @@ public class MathLinker {
         return (IRubyObject) target.invokeWithArguments(context, caller, self);
     }
 
-    public static IRubyObject callMethod(ThreadContext context, IRubyObject caller, IRubyObject self, JRubyCallSite<LookupCache> site, RubyNumeric value) {
+    public static IRubyObject callMethod(ThreadContext context, IRubyObject caller, IRubyObject self, JRubyCallSite site, RubyNumeric value) {
         String operator = site.name;
         RubyClass selfClass = InvokeDynamicSupport.pollAndGetClass(context, self);
         LookupCache entry = searchWithCache(operator, caller, selfClass, site);
@@ -289,7 +289,7 @@ public class MathLinker {
 
     private static final CachingStrategy strategy = Options.INVOKEDYNAMIC_CACHING_STRATEGY.load();
 
-    private static LookupCache searchWithCache(final String operator, IRubyObject caller, RubyClass selfClass, JRubyCallSite<LookupCache> site) {
+    private static LookupCache searchWithCache(final String operator, IRubyObject caller, RubyClass selfClass, JRubyCallSite site) {
         LookupCache cache = site.entry;
         if (!cache.typeOk(selfClass)) {
             cache = strategy.acquireCache(selfClass, operator);
