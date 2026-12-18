@@ -159,6 +159,11 @@ public class MathLinker {
         return site;
     }
 
+    // After a method change, bind the site again with a new SwitchPoint, up to invokedynamic.maxfail times
+    private static MethodHandle relinkOrFallback(JRubyCallSite site, MethodHandle relink, MethodHandle fallback) {
+        return site.binds++ < Options.INVOKEDYNAMIC_MAXFAIL.load() ? relink : fallback;
+    }
+
     static boolean fixnumsTest(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject arg) {
         return self instanceof RubyFixnum && arg instanceof RubyFixnum;
     }
@@ -230,6 +235,8 @@ public class MathLinker {
 
             // confirm it's still a Fixnum
             target = guardWithTest(FIXNUM_TEST_ARG_2_TO_0, target, fallback);
+            // update fallback as needed for SwitchPoint rebinding
+            fallback = relinkOrFallback(site, insertArguments(FIXNUM_OPERATOR, 3, site, value), fallback);
             for (SwitchPoint switchPoint : entry.switchPoints()) {
                 target = switchPoint.guardWithTest(target, fallback);
             }
@@ -265,6 +272,8 @@ public class MathLinker {
 
             // confirm it's still a Float
             target = guardWithTest(FLOAT_TEST_ARG_2_TO_0, target, fallback);
+            // update fallback as needed for SwitchPoint rebinding
+            fallback = relinkOrFallback(site, insertArguments(FLOAT_OPERATOR, 3, site, value), fallback);
             for (SwitchPoint switchPoint : entry.switchPoints()) {
                 target = switchPoint.guardWithTest(target, fallback);
             }
