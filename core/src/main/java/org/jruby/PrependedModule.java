@@ -53,21 +53,32 @@ import org.jruby.runtime.builtin.IRubyObject;
 public class PrependedModule extends RubyClass implements DelegatedModule {
     private RubyModule origin;
 
-    public PrependedModule(Ruby runtime, RubyClass superClass, RubyModule prependedClass) {
+    @CRuby(value = "ensure_origin", file = "class.c", note = "origin setup before linking")
+    PrependedModule(Ruby runtime, RubyClass superClass, RubyModule prependedClass) {
         super(runtime, superClass, false);
         origin = prependedClass;
         this.metaClass = origin.metaClass;
         if (superClass != null) {
             classIndex(superClass.getClassIndex()); // use same ClassIndex as metaclass, since we're technically still of that type
         }
+        // Share the table until takeOriginMethods. super and new definitions already use this holder.
         this.methods = prependedClass.getMethodsForWrite();
-        prependedClass.methods = null;
         prependedClass.methodLocation = this;
+    }
+
+    /**
+     * Remove the methods from the original type and move refined methods back to it as markers.
+     * Call this after the holder is the original's superclass, so lookups always find the methods.
+     */
+    @CRuby(value = "ensure_origin", file = "class.c", note = "clear original table, move refined methods")
+    void takeOriginMethods() {
+        // Volatile write: a lookup that sees no methods also sees the new superclass
+        origin.methods = null;
 
         Map<String, DynamicMethod> methods = getMethods();
         for (Map.Entry<String, DynamicMethod> entry : methods.entrySet()) {
             DynamicMethod method = entry.getValue();
-            if (moveRefinedMethod(entry.getKey(), method, prependedClass)) {
+            if (moveRefinedMethod(entry.getKey(), method, origin)) {
                 methods.remove(entry.getKey());
             }
         }

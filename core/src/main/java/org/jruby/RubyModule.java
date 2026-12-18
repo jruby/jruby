@@ -4424,7 +4424,7 @@ public class RubyModule extends RubyObject {
         RubyModule startOrigin = getMethodLocation();
 
         if (!hasPrepends()) { // Set up a new holder class to hold all this types original methods.
-            RubyClass origin = new PrependedModule(context.runtime, getSuperClass(), this);
+            PrependedModule origin = new PrependedModule(context.runtime, getSuperClass(), this);
 
             // if the insertion point is a class, update subclass lists
             if (this instanceof RubyClass) {
@@ -4437,6 +4437,7 @@ public class RubyModule extends RubyObject {
                 origin.addSubclass((RubyClass) this);
             }
             superClass(origin);
+            origin.takeOriginMethods();
         }
 
         RubyModule inclusionPoint = this;
