@@ -31,6 +31,7 @@ package org.jruby.util;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 
 import org.jcodings.Encoding;
@@ -63,6 +64,12 @@ public class Dir {
     public final static int FNM_CASEFOLD = 0x08;
 
     public final static int FNM_GLOB_SKIPDOT = 0x80;
+    // Internal: the directory the pattern starts in is listed by the caller, so others skip ".".
+    private final static int FNM_GLOB_LISTED = 0x20000000;
+    // Internal: Dir.glob was given a non-empty base: directory.
+    public final static int FNM_GLOB_BASE = 0x40000000;
+    // Internal flags, which callers' flags must not set.
+    public final static int FNM_GLOB_INTERNAL = FNM_GLOB_LISTED | FNM_GLOB_BASE;
 
     public final static int FNM_SYSCASE = CASEFOLD_FILESYSTEM ? FNM_CASEFOLD : 0;
 
@@ -559,11 +566,30 @@ public class Dir {
         flags |= FNM_SYSCASE;
         List<ByteList> tmpAry = new ArrayList<>();
         int globRet = glob_helper(runtime, cwd, pattern, flags, new GlobArgs(push_pattern, tmpAry));
+        // CRuby walks every "**/" of a pattern in one pass, so a path matched more than one way is found once.
+        if (recursiveSegments(pattern) > 1) {
+            List<ByteList> unique = new ArrayList<>(new LinkedHashSet<>(tmpAry));
+            tmpAry.clear();
+            tmpAry.addAll(unique);
+        }
         if (sort) {
             Collections.sort(tmpAry);
         }
         ary.addAll(tmpAry);
         return globRet;
+    }
+
+    private static int recursiveSegments(ByteList pattern) {
+        byte[] bytes = pattern.unsafeBytes();
+        int begin = pattern.begin();
+        int end = begin + pattern.realSize();
+        int count = 0;
+        for (int i = begin; i + 2 < end; i++) {
+            if ((i == begin || bytes[i - 1] == '/') && bytes[i] == '*' && bytes[i + 1] == '*' && bytes[i + 2] == '/') {
+                count++;
+            }
+        }
+        return count;
     }
 
     public static ArrayList<String> braces(String pattern, int flags, ArrayList<String> patterns) {
@@ -850,22 +876,34 @@ public class Dir {
                         int indexOfSlash = slashIndex;
                         do {
                             nextStartIndex = indexOfSlash + 1;
+                            while (nextStartIndex < end && path[nextStartIndex] == '/') nextStartIndex++;
                             indexOfSlash = indexOf(path, nextStartIndex, end, (byte) '/');
                             int nextEndIndex = indexOfSlash == -1 ? end : indexOfSlash;
                             magic = extract_path(path, nextStartIndex, nextEndIndex);
                         } while (Arrays.equals(magic, DOUBLE_STAR) && indexOfSlash != -1);
+
+                        // CRuby matches the base: directory itself as "/" (its path relative to the base is empty).
+                        if (indexOfSlash == -1 && magic.length == 0 && base.length == 0 &&
+                                (flags & FNM_GLOB_BASE) != 0) {
+                            status = func.call(SLASH, 0, 1, enc, arg);
+                            if (status != 0) break;
+                        }
 
                         int remainingPathStartIndex = Arrays.equals(magic, DOUBLE_STAR) ? nextStartIndex : nextStartIndex - 1;
                         remainingPathStartIndex = base.length > 0 ? remainingPathStartIndex : remainingPathStartIndex + 1;
                         buf.append(path, remainingPathStartIndex, end - remainingPathStartIndex);
                         // Not in MRI but nested ** should not include '.' unless it explicitly asks for them.
                         if ((flags & FNM_DOTMATCH) == 0) flags |= FNM_GLOB_SKIPDOT;
-                        status = glob_helper(runtime, cwd, scheme, buf, base.length, flags, func, arg);
+                        // This directory is listed below, so like CRuby any other directory skips ".".
+                        status = glob_helper(runtime, cwd, scheme, buf, base.length, flags | FNM_GLOB_LISTED,
+                                func, arg);
                         if (status != 0) break;
                     }
 
                     boolean skipdot = (flags & FNM_GLOB_SKIPDOT) != 0;
-                    if (recursive || magical.compareTo(GlobMagic.MAGICAL) >= 0) flags |= FNM_GLOB_SKIPDOT;
+                    if (recursive || magical.compareTo(GlobMagic.MAGICAL) >= 0 || (flags & FNM_GLOB_LISTED) != 0) {
+                        flags |= FNM_GLOB_SKIPDOT;
+                    }
 
                     for (String file: files(resource)) {
                         if (isIgnorableDotOrDotDot(file, recursive, flags, skipdot)) continue;
@@ -914,6 +952,8 @@ public class Dir {
                     }
                     break;
                 }
+            } else if ((flags & FNM_GLOB_LISTED) != 0) {
+                flags |= FNM_GLOB_SKIPDOT; // the next segment is matched in a directory below this one
             }
             ptr = slashIndex;
         }

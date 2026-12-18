@@ -305,6 +305,15 @@ describe :dir_glob, shared: true do
          subdir_two/nondotfile.ext]
   end
 
+  it "returns a path once when it matches a pattern with more than one '**/' in more than one way" do
+    Dir.send(@method, "**/*/**/bar").should == ["deeply/nested/directory/structure/bar"]
+  end
+
+  it "treats repeated slashes after '**/' as one slash" do
+    Dir.send(@method, "**//structure/bar").should == ["deeply/nested/directory/structure/bar"]
+    Dir.send(@method, "**//**//structure/bar").should == ["deeply/nested/directory/structure/bar"]
+  end
+
   it "ignores matching through directories that doesn't exist" do
     Dir.send(@method, "deeply/notthere/blah*/whatever").should == []
   end
