@@ -1700,6 +1700,142 @@ modes.each do |mode|
       run('obj = Class.new { def method_missing(name, *args); [name, *args]; end }.new; ary = 2.upto(4).to_a; obj.foo(1, *ary)') {|x| expect(x).to eq([:foo, 1, 2, 3, 4])}
     end
 
+    it "invalidates method_missing dispatch after a private or undefined method lookup" do
+      run(<<~'RUBY') do |result|
+        base = Class.new do
+          def method_missing(*) = :old
+          def secret; :secret; end
+        end
+        private_method = Class.new(base) { private; def secret; end }
+        undefined_method = Class.new(base) { undef_method :secret }
+        call_secret = ->(object) { object.secret }
+
+        objects = [private_method.new, undefined_method.new]
+        objects.each { |object| 2.times { call_secret.call(object) } }
+        base.class_eval { def method_missing(*) = :new }
+        objects.map { |object| call_secret.call(object) }
+      RUBY
+        expect(result).to eq [:new, :new]
+      end
+    end
+
+    it "invalidates inherited method lookup when a subclass has a refined marker" do
+      run(<<~'RUBY') do |result|
+        base = Class.new { def value; :base; end }
+        subclass = Class.new(base)
+        refinement = Module.new do
+          refine subclass do
+            def value; :refined; end
+          end
+        end
+        call_value = ->(object) { object.value }
+        object = subclass.new
+        2.times { call_value.call(object) }
+        subclass.class_eval { def value; :subclass; end }
+        call_value.call(object)
+      RUBY
+        expect(result).to eq :subclass
+      end
+    end
+
+    it "invalidates missing method lookup when BasicObject has a refined marker" do
+      run(<<~'RUBY') do |result|
+        refinement = Module.new do
+          refine BasicObject do
+            def later; :refined; end
+          end
+        end
+        klass = Class.new(BasicObject) do
+          def method_missing(*) = :missing
+        end
+        object = klass.new
+        call_later = -> { object.later }
+        2.times { call_later.call }
+        klass.class_eval { def later; :defined; end }
+        call_later.call
+      RUBY
+        expect(result).to eq :defined
+      end
+    end
+
+    it "invalidates calls to inherited methods after JRuby::Synchronized is included" do
+      run(<<~'RUBY') do |result|
+        require 'jruby/synchronized'
+        parent = Class.new do
+          def wait_in_monitor
+            JRuby.reference(self).wait(1)
+          end
+        end
+        child = Class.new(parent)
+        object = child.new
+        call_wait = -> { object.wait_in_monitor }
+        attempt = -> do
+          call_wait.call
+          :synchronized
+        rescue java.lang.IllegalMonitorStateException
+          :unsynchronized
+        end
+        2.times { attempt.call }
+        parent.class_eval { include JRuby::Synchronized }
+        attempt.call
+      RUBY
+        expect(result).to eq :synchronized
+      end
+    end
+
+    it "invalidates calls after removing a method from a prepended class" do
+      run(<<~'RUBY') do |result|
+        wrapper = Module.new do
+          def value; super; end
+        end
+        klass = Class.new { def value; :value; end }
+        klass.prepend wrapper
+        object = klass.new
+        call_value = -> { object.value }
+        2.times { call_value.call }
+        klass.class_eval { remove_method :value }
+        begin
+          call_value.call
+        rescue NoMethodError
+          :missing
+        end
+      RUBY
+        expect(result).to eq :missing
+      end
+    end
+
+    it "invalidates calls after changing visibility on a prepended class" do
+      run(<<~'RUBY') do |result|
+        wrapper = Module.new
+        klass = Class.new { def value; :value; end }
+        klass.prepend wrapper
+        object = klass.new
+        call_value = -> { object.value }
+        2.times { call_value.call }
+        klass.class_eval { private :value }
+        begin
+          call_value.call
+        rescue NoMethodError
+          :private
+        end
+      RUBY
+        expect(result).to eq :private
+      end
+    end
+
+    it "invalidates optimized element access when the receiver method is redefined" do
+      run(<<~'RUBY') do |result|
+        klass = Class.new { def [](_); :old; end }
+        object = klass.new
+        read = -> { object[:key] }
+        2.times { read.call }
+        klass.class_eval { def [](_); :new; end }
+        read.call
+      RUBY
+        expect(result).to eq :new
+      end
+    end
+
     it "handles send dispatch forms" do
       run('obj = Class.new { def foo(*args); args; end }.new; obj.send(:foo,1)') {|x| expect(x).to eq([1])}
       run('obj = Class.new { def foo(*args); args; end }.new; obj.send(:foo,1,2,3,4)') {|x| expect(x).to eq([1, 2, 3, 4])}

@@ -244,7 +244,7 @@ public class CoverageData {
         // Lets call sites bound to the counting path re-resolve. Kept outside our lock to avoid a deadlock: this
         // takes the hierarchy lock, and a method being defined holds the method table lock then waits here.
         for (RubyModule owner : detached) {
-            owner.invalidateCacheDescendants(context);
+            owner.invalidateMethodCache(context);
         }
 
         return coverage;

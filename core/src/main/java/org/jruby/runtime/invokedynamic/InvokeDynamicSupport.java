@@ -57,7 +57,7 @@ public class InvokeDynamicSupport {
     }
 
     public static IRubyObject callMethodMissing(CacheEntry entry, CallType callType, ThreadContext context, IRubyObject self, String name, IRubyObject arg) {
-        return Helpers.selectMethodMissing(context, self, entry.method.getVisibility(), name, callType).call(context, self, self.getMetaClass(), name, arg, Block.NULL_BLOCK);
+        return Helpers.selectMethodMissing(context, self.getMetaClass(), entry.method.getVisibility(), name, callType).call(context, self, self.getMetaClass(), name, arg, Block.NULL_BLOCK);
     }
     
     ////////////////////////////////////////////////////////////////////////////
