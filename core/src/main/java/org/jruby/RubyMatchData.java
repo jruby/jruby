@@ -697,7 +697,9 @@ public class RubyMatchData extends RubyObject {
         if (start < 0) return context.nil;
         int end = regs == null ? this.end : regs.getEnd(nth);
 
-        return ConvertBytes.byteListToInumOrNil(context.runtime, str.getByteList(), start, end, base);
+        IRubyObject num = ConvertBytes.byteListToInumOrNil(context.runtime, str.getByteList(), start, end, base);
+        // A matched capture without digits is 0, as with String#to_i.
+        return num.isNil() ? RubyFixnum.zero(context.runtime) : num;
     }
 
     @CRuby(value = "match_size", file = "re.c")
