@@ -5,6 +5,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.function.Supplier;
 
+import org.jruby.RubyInstanceConfig;
 import org.jruby.RubySymbol;
 import org.jruby.ast.DefNode;
 import org.jruby.ast.IterNode;
@@ -81,9 +82,20 @@ public class IRClosure extends IRScope {
         isEND = c.isEND;
 
         this.signature = c.signature;
+        // Only --debug builds trace instructions
+        if (RubyInstanceConfig.FULL_TRACE_ENABLED) this.traceName = c.getTraceName();
     }
 
     private static final ByteList CLOSURE = new ByteList(new byte[] {'_', 'C', 'L', 'O', 'S', 'U', 'R', 'E', '_'});
+
+    // The name its :b_call and :b_return trace instructions carry. A clone of an ensure body gets a new name, but
+    // its instructions are copies of the original's, so it keeps the original's trace name.
+    private String traceName;
+
+    public String getTraceName() {
+        if (traceName == null) traceName = getId();
+        return traceName;
+    }
 
     // Used by persistence.  Knowledge of coverage not needed here since it is already instrumented into the instrs
     public IRClosure(IRManager manager, IRScope lexicalParent, int lineNumber, StaticScope staticScope, Signature signature) {
