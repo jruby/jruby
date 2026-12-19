@@ -89,7 +89,7 @@ public class TestRubyThread extends Base {
 
         local = otherThread.get().op_aref(context, asSymbol(context, "foo"));
         assertSame(context.nil, local);
-        assertEquals(0, otherThread.get().keys().size());
+        assertEquals(0, otherThread.get().keys(context).size());
 
         local = otherThread.get().thread_variable_p(context, newString(context, "local"));
         assertSame(context.tru, local);

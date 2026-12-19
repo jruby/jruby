@@ -490,6 +490,10 @@ public class RubyThread extends RubyObject implements ExecutionContext {
         return runningFiberThread == null ? this : runningFiberThread;
     }
 
+    private RubyThread running(ThreadContext context) {
+        return context.getFiberCurrentThread() == this ? context.getThread() : running();
+    }
+
     /**
      * Perform pre-execution tasks once the native thread is running, but we
      * have not yet called the Ruby code for the thread.
@@ -1218,7 +1222,7 @@ public class RubyThread extends RubyObject implements ExecutionContext {
     @JRubyMethod(name = "[]")
     public IRubyObject op_aref(ThreadContext context, IRubyObject key) {
         key = RubySymbol.idSymbolFromObject(context, key);
-        final Map<IRubyObject, IRubyObject> locals = running().getFiberLocals();
+        final Map<IRubyObject, IRubyObject> locals = running(context).getFiberLocals();
         synchronized (locals) {
             IRubyObject value;
             return (value = locals.get(key)) == null ? context.nil : value;
@@ -1230,7 +1234,7 @@ public class RubyThread extends RubyObject implements ExecutionContext {
         if (isFrozen()) throw frozenError(context, this, "can't modify frozen thread locals");
 
         key = RubySymbol.idSymbolFromObject(context, key);
-        final Map<IRubyObject, IRubyObject> locals = running().getFiberLocals();
+        final Map<IRubyObject, IRubyObject> locals = running(context).getFiberLocals();
         synchronized (locals) {
             locals.put(key, value);
         }
@@ -1240,15 +1244,26 @@ public class RubyThread extends RubyObject implements ExecutionContext {
     @JRubyMethod(name = "key?")
     public RubyBoolean key_p(ThreadContext context, IRubyObject key) {
         key = RubySymbol.idSymbolFromObject(context, key);
-        final Map<IRubyObject, IRubyObject> locals = running().getFiberLocals();
+        final Map<IRubyObject, IRubyObject> locals = running(context).getFiberLocals();
         synchronized (locals) {
             return asBoolean(context, locals.containsKey(key));
         }
     }
 
     @JRubyMethod
+    public RubyArray keys(ThreadContext context) {
+        return keys(running(context).getFiberLocals());
+    }
+
+    /**
+     * @deprecated use {@link #keys(ThreadContext)}
+     */
+    @Deprecated
     public RubyArray keys() {
-        final Map<IRubyObject, IRubyObject> locals = running().getFiberLocals();
+        return keys(running().getFiberLocals());
+    }
+
+    private RubyArray keys(Map<IRubyObject, IRubyObject> locals) {
         IRubyObject[] ary;
         synchronized (locals) {
             ary = new IRubyObject[locals.size()];
