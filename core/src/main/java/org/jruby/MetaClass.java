@@ -144,7 +144,21 @@ public final class MetaClass extends RubyClass {
         this.attached = attached;
     }
 
+    boolean needsConstantInvalidation() {
+        return !(attached instanceof RubyProc) || constantHierarchyQueried;
+    }
+
+    void recordConstantHierarchyLookup() {
+        if (!needsConstantInvalidation()) {
+            // Order the first lookup with changes to the singleton class's ancestors.
+            synchronized (getRuntime().getHierarchyLock()) {
+                constantHierarchyQueried = true;
+            }
+        }
+    }
+
     private RubyBasicObject attached;
+    private volatile boolean constantHierarchyQueried;
 
     private static final Logger LOG = LoggerFactory.getLogger(MetaClass.class);
     private static final boolean LOG_SINGLETONS = Options.LOG_SINGLETONS.load();

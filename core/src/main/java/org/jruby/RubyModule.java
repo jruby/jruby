@@ -2325,6 +2325,8 @@ public class RubyModule extends RubyObject {
     }
 
     private void invalidateConstantCacheForModuleInclusion(ThreadContext context, RubyModule module) {
+        if (this instanceof MetaClass meta && !meta.needsConstantInvalidation()) return;
+
         Map<String, Invalidator> invalidators = null;
         for (RubyModule mod : gatherModules(module)) {
             for (String name : mod.getConstantMap().keySet()) {
@@ -5620,6 +5622,8 @@ public class RubyModule extends RubyObject {
         RubyModule init, boolean inherit, boolean loadConstant, boolean includeObject) {
         RubyClass objectClass = init.getRuntime().getObject();
         for (RubyModule mod = init; mod != null; mod = mod.getSuperClass()) {
+            if (inherit && mod instanceof MetaClass meta) meta.recordConstantHierarchyLookup();
+
             IRubyObject value = loadConstant ?
                     mod.getConstantWithAutoload(context, name, null, true) :
                     mod.fetchConstant(context, name, true);
@@ -5704,6 +5708,8 @@ public class RubyModule extends RubyObject {
         RubyModule mod = this;
 
         while (mod != null) {
+            if (mod instanceof MetaClass meta) meta.recordConstantHierarchyLookup();
+
             IRubyObject result = mod.getConstantWithAutoload(context, name, null, includePrivate);
 
             if (result != null) {

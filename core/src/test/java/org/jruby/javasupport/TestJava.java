@@ -31,6 +31,43 @@ public class TestJava extends junit.framework.TestCase {
     }
 
     @Test
+    public void testProcConversionDoesNotInvalidateUnrelatedConstants() {
+        Ruby runtime = Ruby.newInstance();
+        try {
+            runtime.evalScriptlet("proc {}.to_java(javax.naming.Context)");
+            var invalidator = runtime.getConstantInvalidator("INITIAL_CONTEXT_FACTORY");
+            Object generation = invalidator.getData();
+
+            runtime.evalScriptlet("proc {}.to_java(javax.naming.Context)");
+
+            assertSame("Proc conversion invalidated an unrelated constant lookup", generation, invalidator.getData());
+        } finally {
+            runtime.tearDown();
+        }
+    }
+
+    @Test
+    public void testProcConversionInvalidatesCachedConstantsOnItsSingletonClass() {
+        Ruby runtime = Ruby.newInstance();
+        try {
+            var result = runtime.evalScriptlet("""
+                    iface = javax.naming.Context
+                    expected = iface::INITIAL_CONTEXT_FACTORY
+                    Proc.const_set(:INITIAL_CONTEXT_FACTORY, :before)
+                    callback = proc {}
+                    singleton = callback.singleton_class
+                    def lookup(mod) = mod::INITIAL_CONTEXT_FACTORY
+                    before = lookup(singleton)
+                    callback.to_java(iface)
+                    before == :before && lookup(singleton) == expected
+                    """);
+            assertTrue(result.isTrue());
+        } finally {
+            runtime.tearDown();
+        }
+    }
+
+    @Test
     public void testGetFunctionInterface() {
         Method method;
         method = Java.getFunctionalInterfaceMethod(java.lang.Runnable.class);
