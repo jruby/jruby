@@ -2220,7 +2220,7 @@ public class RubyModule extends RubyObject {
             return new LookupCache(cacheEntryFactory.newCacheEntry(id, ((RefinedWrapper) method).getWrapped(), cache.sourceModule(), cache.token()), partialSwitchPoints);
         } else if ((superClass = cache.sourceModule().getSuperClass()) == null) {
             // marker with no scope and no super, no method
-            return LookupCache.NULL_CACHE;
+            return new LookupCache(CacheEntry.NULL_CACHE, partialSwitchPoints);
         } else {
             // marker with no scope available, find super method
             LookupCache resolvedCache = resolveRefinedLookupCache(overlay, superClass.cachedLookup(id), id);
