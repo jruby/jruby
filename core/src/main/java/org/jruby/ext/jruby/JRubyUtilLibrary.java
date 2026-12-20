@@ -464,4 +464,10 @@ public class JRubyUtilLibrary implements Library {
         return Helpers.execOldCommon(context, env, prog, options, cmdArgs.toJavaArray(context));
     }
 
+    @JRubyMethod(module = true)
+    public static IRubyObject yield_once(ThreadContext context, IRubyObject recv, IRubyObject cls, Block block) {
+        ObjectYieldHook.yieldOnce(context, cls, null, block);
+        return context.nil;
+    }
+
 }
