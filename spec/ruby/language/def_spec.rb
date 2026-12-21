@@ -77,6 +77,21 @@ describe "Defining a method" do
     method_name = def some_method; end
     method_name.should == :some_method
   end
+
+  it "makes the method available to a call that failed before, when an inactive refinement refines it in BasicObject" do
+    Module.new do
+      refine(BasicObject) { def def_spec_late_method; "refined"; end }
+    end
+    invoker = Class.new { def call(obj) = obj.def_spec_late_method }.new
+
+    begin
+      -> { invoker.call(Object.new) }.should.raise(NoMethodError)
+      BasicObject.class_eval { def def_spec_late_method; "defined"; end }
+      invoker.call(Object.new).should == "defined"
+    ensure
+      BasicObject.send(:remove_method, :def_spec_late_method)
+    end
+  end
 end
 
 describe "An instance method" do
