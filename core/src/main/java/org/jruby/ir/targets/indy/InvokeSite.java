@@ -103,6 +103,7 @@ public abstract class InvokeSite extends MutableCallSite {
     protected final String file;
     protected final int line;
     protected final int flags;
+    protected final StaticScope scope;
     private boolean boundOnce;
     private boolean literalClosure;
     protected CacheEntry cache = CacheEntry.NULL_CACHE;
@@ -112,6 +113,14 @@ public abstract class InvokeSite extends MutableCallSite {
     public static boolean testType(RubyClass original, IRubyObject self) {
         // naive test
         return original == RubyBasicObject.getMetaClass(self);
+    }
+
+    protected static StaticScope getScopeFromHandle(MethodHandle scopeHandle) {
+        try {
+            return (StaticScope) scopeHandle.invokeExact();
+        } catch (Throwable e) {
+            return Helpers.throwExceptionT(e);
+        }
     }
 
     MethodHandle buildIndyHandle(CacheEntry entry) {
@@ -712,7 +721,15 @@ public abstract class InvokeSite extends MutableCallSite {
         this(type, name, callType, callType, literalClosure, flags, file, line);
     }
 
+    public InvokeSite(MethodType type, String name, CallType callType, boolean literalClosure, int flags, String file, int line, StaticScope scope) {
+        this(type, name, callType, callType, literalClosure, flags, file, line, scope);
+    }
+
     protected InvokeSite(MethodType type, String name, CallType structuralCallType, CallType visibilityCallType, boolean literalClosure, int flags, String file, int line) {
+        this(type, name, structuralCallType, visibilityCallType, literalClosure, flags, file, line, null);
+    }
+
+    protected InvokeSite(MethodType type, String name, CallType structuralCallType, CallType visibilityCallType, boolean literalClosure, int flags, String file, int line, StaticScope scope) {
         super(type);
         this.methodName = name;
         this.visibilityCallType = visibilityCallType;
@@ -720,6 +737,7 @@ public abstract class InvokeSite extends MutableCallSite {
         this.file = file;
         this.line = line;
         this.flags = flags;
+        this.scope = scope;
 
         Signature startSig;
 
@@ -781,7 +799,7 @@ public abstract class InvokeSite extends MutableCallSite {
     public IRubyObject invoke(ThreadContext context, IRubyObject caller, IRubyObject self, IRubyObject[] args, Block block) throws Throwable {
         RubyClass selfClass = pollAndGetClass(context, self);
         String id = methodName;
-        LookupCache cache = strategy.acquireCache(selfClass, id);
+        LookupCache cache = strategy.acquireCache(selfClass, id, scope);
         MethodHandle mh;
         boolean passSymbol = false;
 
@@ -804,7 +822,7 @@ public abstract class InvokeSite extends MutableCallSite {
     public IRubyObject invoke(ThreadContext context, IRubyObject self, IRubyObject[] args, Block block) throws Throwable {
         RubyClass selfClass = pollAndGetClass(context, self);
         String id = methodName;
-        LookupCache cache = strategy.acquireCache(selfClass, id);
+        LookupCache cache = strategy.acquireCache(selfClass, id, scope);
         MethodHandle mh;
         boolean passSymbol = false;
 
@@ -929,7 +947,7 @@ public abstract class InvokeSite extends MutableCallSite {
             return entry.method.call(context, self, entry.sourceModule, name, args, block);
         }
 
-        entry = selfClass.searchWithCache(name);
+        entry = selfClass.searchWithRefinements(name, scope);
 
         if (methodMissing(entry, caller)) {
             return callMethodMissing(entry, visibilityCallType, context, self, selfClass, name, args, block);
@@ -954,7 +972,7 @@ public abstract class InvokeSite extends MutableCallSite {
             return entry.method.call(context, self, entry.sourceModule, name, args, block);
         }
 
-        entry = selfClass.searchWithCache(name);
+        entry = selfClass.searchWithRefinements(name, scope);
 
         if (methodMissing(entry)) {
             return callMethodMissing(entry, visibilityCallType, context, self, selfClass, name, args, block);
@@ -993,7 +1011,7 @@ public abstract class InvokeSite extends MutableCallSite {
             return entry.method.call(context, self, entry.sourceModule, name, arg0, block);
         }
 
-        entry = selfClass.searchWithCache(name);
+        entry = selfClass.searchWithRefinements(name, scope);
 
         if (methodMissing(entry, caller)) {
             return callMethodMissing(entry, visibilityCallType, context, self, selfClass, name, arg0, block);
@@ -1018,7 +1036,7 @@ public abstract class InvokeSite extends MutableCallSite {
             return entry.method.call(context, self, entry.sourceModule, name, arg0, block);
         }
 
-        entry = selfClass.searchWithCache(name);
+        entry = selfClass.searchWithRefinements(name, scope);
 
         if (methodMissing(entry)) {
             return callMethodMissing(entry, visibilityCallType, context, self, selfClass, name, arg0, block);
@@ -1043,7 +1061,7 @@ public abstract class InvokeSite extends MutableCallSite {
             return entry.method.call(context, self, entry.sourceModule, name, arg0, arg1, block);
         }
 
-        entry = selfClass.searchWithCache(name);
+        entry = selfClass.searchWithRefinements(name, scope);
 
         if (methodMissing(entry, caller)) {
             return callMethodMissing(entry, visibilityCallType, context, self, selfClass, name, arg0, arg1, block);
@@ -1068,7 +1086,7 @@ public abstract class InvokeSite extends MutableCallSite {
             return entry.method.call(context, self, entry.sourceModule, name, arg0, arg1, block);
         }
 
-        entry = selfClass.searchWithCache(name);
+        entry = selfClass.searchWithRefinements(name, scope);
 
         if (methodMissing(entry)) {
             return callMethodMissing(entry, visibilityCallType, context, self, selfClass, name, arg0, arg1, block);
@@ -1093,7 +1111,7 @@ public abstract class InvokeSite extends MutableCallSite {
             return entry.method.call(context, self, entry.sourceModule, name, arg0, arg1, arg2, block);
         }
 
-        entry = selfClass.searchWithCache(name);
+        entry = selfClass.searchWithRefinements(name, scope);
 
         if (methodMissing(entry, caller)) {
             return callMethodMissing(entry, visibilityCallType, context, self, selfClass, name, arg0, arg1, arg2, block);
@@ -1118,7 +1136,7 @@ public abstract class InvokeSite extends MutableCallSite {
             return entry.method.call(context, self, entry.sourceModule, name, arg0, arg1, arg2, block);
         }
 
-        entry = selfClass.searchWithCache(name);
+        entry = selfClass.searchWithRefinements(name, scope);
 
         if (methodMissing(entry)) {
             return callMethodMissing(entry, visibilityCallType, context, self, selfClass, name, arg0, arg1, arg2, block);

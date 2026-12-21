@@ -58,7 +58,7 @@ public class ArrayDerefInvokeSite extends NormalInvokeSite {
 
         MethodHandle mh;
 
-        LookupCache cache = strategy.acquireCache(selfClass, methodName);
+        LookupCache cache = strategy.acquireCache(selfClass, methodName, null);
         CacheEntry entry = cache.cacheEntry();
         DynamicMethod method = entry.method;
 
