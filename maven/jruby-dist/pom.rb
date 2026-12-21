@@ -39,7 +39,7 @@ project 'JRuby Dist' do
           <!-- Download the .deb file -->
 
           <!-- Download the .deb file -->
-          <get src="https://rsync.osuosl.org/debian/pool/main/r/ruby3.4/ruby3.4-doc_3.4.11-1~exp1_all.deb"
+          <get src="https://snapshot.debian.org/archive/debian/20261023T023732Z/pool/main/r/ruby3.4/ruby3.4-doc_3.4.11-1~exp1_all.deb"
                dest="${project.build.directory}/rdoc/downloads/rubydoc.deb"/>
 
           <!-- Extract .deb using ar -->
