@@ -1,6 +1,4 @@
 fails:Time#localtime returns a Time with a UTC offset of the specified number of Rational seconds
 fails:Time#localtime with an argument that responds to #to_r coerces using #to_r
 fails:Time#localtime does nothing if already in a local time zone
-fails:Time#localtime raises ArgumentError if String argument and minutes greater than 59
-fails:Time#localtime raises ArgumentError if String argument and seconds greater than 59
 fails:Time#localtime with an argument that responds to #utc_to_local coerces using #utc_to_local
