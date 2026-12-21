@@ -4301,7 +4301,7 @@ public final class Ruby implements Constantizable {
     public RaiseException newFrozenError(String objectType, IRubyObject receiver) {
         ThreadContext context = getCurrentContext();
 
-        IRubyObject inspected = context.safeRecurse(Ruby::inspectFrozenObject, this, receiver, "inspect", true);
+        IRubyObject inspected = context.safeRecurse(Ruby::inspectFrozenObject, this, receiver, "frozen_error_inspect", true);
         String message = "can't modify frozen " + objectType + ": " + inspected.convertToString().toString();
 
         return newFrozenError(receiver, message);
