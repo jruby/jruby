@@ -164,6 +164,7 @@ class Enumerator
     alias_method :enum_for, :to_enum
 
     def inspect
+      return "#<#{self.class}: uninitialized>" unless defined?(@receiver)
       suff = +''
       suff << ":#{@method}" unless @method.nil? || @method == :each
       suff << "(#{@args.inspect[1...-1]})" if @args && !@args.empty?
