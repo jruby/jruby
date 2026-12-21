@@ -249,7 +249,7 @@ jobs:
     name: rake ${{ matrix.target }} (Java ${{ matrix.java-version }} -indy)
 
     env:
-      JRUBY_OPTS: '-Xcompile.invokedynamic=false -X+C -Xjit.threshold=0'
+      JRUBY_OPTS: '-Xcompile.invokedynamic=false'
 
     steps:
       - name: checkout
