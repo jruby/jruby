@@ -12,6 +12,7 @@ import org.jruby.ir.targets.InvocationCompiler;
 import org.jruby.ir.targets.JVM;
 import org.jruby.ir.targets.simple.NormalInvocationCompiler;
 import org.jruby.ir.targets.simple.NormalInvokeSite;
+import org.jruby.parser.StaticScope;
 import org.jruby.runtime.Block;
 import org.jruby.runtime.CallArgument;
 import org.jruby.runtime.CallType;
@@ -21,7 +22,13 @@ import org.jruby.runtime.builtin.IRubyObject;
 import org.jruby.runtime.invokedynamic.MathLinker;
 import org.jruby.util.CodegenUtils;
 import org.jruby.util.JavaNameMangler;
+import org.objectweb.asm.Handle;
+import org.objectweb.asm.Opcodes;
 
+import java.lang.invoke.MethodHandle;
+
+import static org.jruby.util.CodegenUtils.ci;
+import static org.jruby.util.CodegenUtils.p;
 import static org.jruby.util.CodegenUtils.params;
 import static org.jruby.util.CodegenUtils.sig;
 
@@ -39,28 +46,42 @@ public class IndyInvocationCompiler implements InvocationCompiler {
         String id = call.getId();
         if (arity > IRBytecodeAdapter.MAX_ARGUMENTS)
             throw new NotCompilableException("call to '" + id + "' has more than " + IRBytecodeAdapter.MAX_ARGUMENTS + " arguments");
-        if (call.isPotentiallyRefined()) {
-            normalCompiler.invokeOther(file, scopeFieldName, call, arity);
-            return;
-        }
 
         int flags = call.getFlags();
 
         IRBytecodeAdapter.BlockPassType blockPassType = IRBytecodeAdapter.BlockPassType.fromIR(call);
-        if (blockPassType.given()) {
-            if (arity == -1) {
-                compiler.adapter.invokedynamic("invoke:" + JavaNameMangler.mangleMethodName(id), CodegenUtils.sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, JVM.OBJECT, JVM.OBJECT_ARRAY, Block.class)), NormalInvokeSite.BOOTSTRAP, blockPassType.literal(), flags, file, compiler.getLastLine());
+        if (call.isPotentiallyRefined()) {
+            Handle scopeHandle = new Handle(Opcodes.H_GETSTATIC, compiler.getClassData().clsName, scopeFieldName, ci(StaticScope.class), false);
+            if (blockPassType.given()) {
+                if (arity == -1) {
+                    compiler.adapter.invokedynamic("invoke:" + JavaNameMangler.mangleMethodName(id), CodegenUtils.sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, JVM.OBJECT, JVM.OBJECT_ARRAY, Block.class)), NormalInvokeSite.BOOTSTRAP_REFINED, blockPassType.literal(), flags, file, compiler.getLastLine(), scopeHandle);
+                } else {
+                    compiler.adapter.invokedynamic("invoke:" + JavaNameMangler.mangleMethodName(id), sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, arity + 2, Block.class)), NormalInvokeSite.BOOTSTRAP_REFINED, blockPassType.literal(), flags, file, compiler.getLastLine(), scopeHandle);
+                }
             } else {
-                compiler.adapter.invokedynamic("invoke:" + JavaNameMangler.mangleMethodName(id), sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, arity + 2, Block.class)), NormalInvokeSite.BOOTSTRAP, blockPassType.literal(), flags, file, compiler.getLastLine());
+                // TODO: no fast fixnum operations for refined sites
+                if (arity == -1) {
+                    compiler.adapter.invokedynamic("invoke:" + JavaNameMangler.mangleMethodName(id), sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, JVM.OBJECT, JVM.OBJECT_ARRAY)), NormalInvokeSite.BOOTSTRAP_REFINED, false, flags, file, compiler.getLastLine(), scopeHandle);
+                } else {
+                    compiler.adapter.invokedynamic("invoke:" + JavaNameMangler.mangleMethodName(id), sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, JVM.OBJECT, JVM.OBJECT, arity)), NormalInvokeSite.BOOTSTRAP_REFINED, false, flags, file, compiler.getLastLine(), scopeHandle);
+                }
             }
         } else {
-            if (arity == -1) {
-                compiler.adapter.invokedynamic("invoke:" + JavaNameMangler.mangleMethodName(id), sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, JVM.OBJECT, JVM.OBJECT_ARRAY)), NormalInvokeSite.BOOTSTRAP, false, flags, file, compiler.getLastLine());
-            } else if (arity == 1 && MethodIndex.hasFastFixnumOps(id) && !ThreadContext.hasKeywords(flags)) {
-                // an operator like a + b; a literal Fixnum argument goes through invokeOtherOneFixnum instead
-                compiler.adapter.invokedynamic("fixnumBinaryOperator:" + JavaNameMangler.mangleMethodName(id), sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, JVM.OBJECT, JVM.OBJECT, arity)), MathLinker.FIXNUM_BINARY_OPERATOR_BOOTSTRAP, flags, file, compiler.getLastLine());
+            if (blockPassType.given()) {
+                if (arity == -1) {
+                    compiler.adapter.invokedynamic("invoke:" + JavaNameMangler.mangleMethodName(id), CodegenUtils.sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, JVM.OBJECT, JVM.OBJECT_ARRAY, Block.class)), NormalInvokeSite.BOOTSTRAP, blockPassType.literal(), flags, file, compiler.getLastLine());
+                } else {
+                    compiler.adapter.invokedynamic("invoke:" + JavaNameMangler.mangleMethodName(id), sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, arity + 2, Block.class)), NormalInvokeSite.BOOTSTRAP, blockPassType.literal(), flags, file, compiler.getLastLine());
+                }
             } else {
-                compiler.adapter.invokedynamic("invoke:" + JavaNameMangler.mangleMethodName(id), sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, JVM.OBJECT, JVM.OBJECT, arity)), NormalInvokeSite.BOOTSTRAP, false, flags, file, compiler.getLastLine());
+                if (arity == -1) {
+                    compiler.adapter.invokedynamic("invoke:" + JavaNameMangler.mangleMethodName(id), sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, JVM.OBJECT, JVM.OBJECT_ARRAY)), NormalInvokeSite.BOOTSTRAP, false, flags, file, compiler.getLastLine());
+                } else if (arity == 1 && MethodIndex.hasFastFixnumOps(id) && !ThreadContext.hasKeywords(flags)) {
+                    // an operator like a + b; a literal Fixnum argument goes through invokeOtherOneFixnum instead
+                    compiler.adapter.invokedynamic("fixnumBinaryOperator:" + JavaNameMangler.mangleMethodName(id), sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, JVM.OBJECT, JVM.OBJECT, arity)), MathLinker.FIXNUM_BINARY_OPERATOR_BOOTSTRAP, flags, file, compiler.getLastLine());
+                } else {
+                    compiler.adapter.invokedynamic("invoke:" + JavaNameMangler.mangleMethodName(id), sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, JVM.OBJECT, JVM.OBJECT, arity)), NormalInvokeSite.BOOTSTRAP, false, flags, file, compiler.getLastLine());
+                }
             }
         }
     }
@@ -138,27 +159,40 @@ public class IndyInvocationCompiler implements InvocationCompiler {
         String id = call.getId();
         if (arity > IRBytecodeAdapter.MAX_ARGUMENTS)
             throw new NotCompilableException("call to '" + id + "' has more than " + IRBytecodeAdapter.MAX_ARGUMENTS + " arguments");
-        if (call.isPotentiallyRefined()) {
-            normalCompiler.invokeSelf(file, scopeFieldName, call, arity);
-            return;
-        }
 
         int flags = call.getFlags();
 
         String action = call.getCallType() == CallType.FUNCTIONAL ? "callFunctional" : "callVariable";
         IRBytecodeAdapter.BlockPassType blockPassType = IRBytecodeAdapter.BlockPassType.fromIR(call);
         String callName = constructIndyCallName(action, id);
-        if (blockPassType != IRBytecodeAdapter.BlockPassType.NONE) {
-            if (arity == -1) {
-                compiler.adapter.invokedynamic(callName, sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, JVM.OBJECT_ARRAY, Block.class)), SelfInvokeSite.BOOTSTRAP, blockPassType.literal(), flags, file, compiler.getLastLine());
+        if (call.isPotentiallyRefined()) {
+            Handle scopeHandle = new Handle(Opcodes.H_GETSTATIC, compiler.getClassData().clsName, scopeFieldName, ci(StaticScope.class), false);
+            if (blockPassType != IRBytecodeAdapter.BlockPassType.NONE) {
+                if (arity == -1) {
+                    compiler.adapter.invokedynamic(callName, sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, JVM.OBJECT_ARRAY, Block.class)), SelfInvokeSite.BOOTSTRAP_REFINED, blockPassType.literal(), flags, file, compiler.getLastLine(), scopeHandle);
+                } else {
+                    compiler.adapter.invokedynamic(callName, sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, JVM.OBJECT, arity, Block.class)), SelfInvokeSite.BOOTSTRAP_REFINED, blockPassType.literal(), flags, file, compiler.getLastLine(), scopeHandle);
+                }
             } else {
-                compiler.adapter.invokedynamic(callName, sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, JVM.OBJECT, arity, Block.class)), SelfInvokeSite.BOOTSTRAP, blockPassType.literal(), flags, file, compiler.getLastLine());
+                if (arity == -1) {
+                    compiler.adapter.invokedynamic(callName, sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, JVM.OBJECT_ARRAY)), SelfInvokeSite.BOOTSTRAP_REFINED, false, flags, file, compiler.getLastLine(), scopeHandle);
+                } else {
+                    compiler.adapter.invokedynamic(callName, sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, JVM.OBJECT, arity)), SelfInvokeSite.BOOTSTRAP_REFINED, false, flags, file, compiler.getLastLine(), scopeHandle);
+                }
             }
         } else {
-            if (arity == -1) {
-                compiler.adapter.invokedynamic(callName, sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, JVM.OBJECT_ARRAY)), SelfInvokeSite.BOOTSTRAP, false, flags, file, compiler.getLastLine());
+            if (blockPassType != IRBytecodeAdapter.BlockPassType.NONE) {
+                if (arity == -1) {
+                    compiler.adapter.invokedynamic(callName, sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, JVM.OBJECT_ARRAY, Block.class)), SelfInvokeSite.BOOTSTRAP, blockPassType.literal(), flags, file, compiler.getLastLine());
+                } else {
+                    compiler.adapter.invokedynamic(callName, sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, JVM.OBJECT, arity, Block.class)), SelfInvokeSite.BOOTSTRAP, blockPassType.literal(), flags, file, compiler.getLastLine());
+                }
             } else {
-                compiler.adapter.invokedynamic(callName, sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, JVM.OBJECT, arity)), SelfInvokeSite.BOOTSTRAP, false, flags, file, compiler.getLastLine());
+                if (arity == -1) {
+                    compiler.adapter.invokedynamic(callName, sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, JVM.OBJECT_ARRAY)), SelfInvokeSite.BOOTSTRAP, false, flags, file, compiler.getLastLine());
+                } else {
+                    compiler.adapter.invokedynamic(callName, sig(JVM.OBJECT, params(ThreadContext.class, JVM.OBJECT, JVM.OBJECT, arity)), SelfInvokeSite.BOOTSTRAP, false, flags, file, compiler.getLastLine());
+                }
             }
         }
     }

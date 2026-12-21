@@ -2126,7 +2126,7 @@ public class RubyModule extends RubyObject {
     }
 
     @CRuby(value = "method_entry_resolve_refinement", file = "vm_method.c")
-    private LookupCache cachedLookupWithRefinements(String id, StaticScope refinedScope) {
+    public LookupCache cachedLookupWithRefinements(String id, StaticScope refinedScope) {
         LookupCache cache = localCache(id);
         if (cache == null) {
             cache = lookupAfterCacheMiss(getRuntime(), id);
