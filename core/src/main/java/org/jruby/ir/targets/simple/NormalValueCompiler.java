@@ -348,6 +348,24 @@ public class NormalValueCompiler implements ValueCompiler {
         cacheRational(false, numerator, denominator);
     }
 
+    @Override
+    public void pushSharedLiteral(String fieldName, Runnable push) {
+        // No indy here: check the field inline, then build and store. Two threads can race to build it on the first
+        // call, as with the other cached values in this class.
+        SkinnyMethodAdapter adapter = compiler.adapter;
+        String clsName = compiler.getClassData().clsName;
+        Label done = new Label();
+
+        adapter.getstatic(clsName, fieldName, ci(IRubyObject.class));
+        adapter.dup();
+        adapter.ifnonnull(done);
+        adapter.pop();
+        push.run();
+        adapter.dup();
+        adapter.putstatic(clsName, fieldName, ci(IRubyObject.class));
+        adapter.label(done);
+    }
+
     private void cacheRational(boolean complex, BigInteger numerator, BigInteger denominator) {
         String name = complex ? "complexRational" : "rational";
         cacheValuePermanentlyLoadContext(name, complex ? RubyComplex.class : RubyRational.class, keyFor(name, numerator, denominator), () -> {

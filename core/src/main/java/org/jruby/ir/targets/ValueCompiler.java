@@ -278,6 +278,18 @@ public interface ValueCompiler {
      */
     void pushRational(BigInteger numerator, BigInteger denominator);
 
+    /**
+     * Push a literal that every use of one IR operand must see as the same object, held in the given static field of
+     * the class being compiled. The caller declares the field (volatile, type IRubyObject) and passes the code that
+     * pushes the literal normally.
+     * </p>
+     * Copy propagation can put one literal operand at several instructions (<code>r = /a/; [r, r]</code>), and the
+     * interpreter caches the object in the operand, so each use must not build a new object.
+     * </p>
+     * Stack required: none
+     */
+    void pushSharedLiteral(String fieldName, Runnable push);
+
     enum DStringElementType { STRING, OTHER }
     record DStringElement<T>(DStringElementType type, T value) {}
 
