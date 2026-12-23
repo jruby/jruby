@@ -1559,6 +1559,7 @@ public class RubyRegexp extends RubyObject implements ReOptions, EncodingCapable
         return new RegexpArgs(string, opts, timeout);
     }
 
+    @CRuby(value = "rb_reg_s_linear_time_p", file = "re.c", note = "argument handling")
     @JRubyMethod(name = "linear_time?", meta = true, required = 1, optional = 1, keywords = true)
     public static IRubyObject linear_time_p(ThreadContext context, IRubyObject recv, IRubyObject[] args) {
         final int callInfo = ThreadContext.resetCallInfo(context);
@@ -1568,10 +1569,10 @@ public class RubyRegexp extends RubyObject implements ReOptions, EncodingCapable
 
         regexp.check(context);
 
-        Regex pattern = regexp.pattern;
-
-        // Regexp.allocate will make a regexp instance with no pattern.
-        return pattern != null && pattern.isLinear() ? context.tru : context.fals;
+        // Joni enables memoization per match attempt. Eligibility does not bound the full search.
+        // isLinear() only accepts bytecode that needs no backtracking stack, so search restarts
+        // do bounded work at each possible start position.
+        return asBoolean(context, regexp.pattern.isLinear());
     }
 
     @Deprecated(since = "10.0.0.0")
