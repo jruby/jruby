@@ -2995,6 +2995,8 @@ public class RubyBasicObject implements Cloneable, IRubyObject, Serializable, Co
      */
     @CRuby(value = "rb_obj_remove_instance_variable", file = "variable.c")
     public IRubyObject remove_instance_variable(ThreadContext context, IRubyObject name, Block block) {
+        // MRI: rb_obj_remove_instance_variable reports the name converted with to_str
+        name = RubySymbol.prepareID(context, name);
         String id = validateInstanceVariable(name);
         ensureInstanceVariablesSettable();
         IRubyObject value = (IRubyObject) variableTableRemove(id);
@@ -3076,9 +3078,12 @@ public class RubyBasicObject implements Cloneable, IRubyObject, Serializable, Co
     }
 
     protected String validateInstanceVariable(IRubyObject name) {
-        return RubySymbol.retrieveIDSymbol(name, (sym, newSym) -> {
+        // MRI: check_setter_id reports the name converted with to_str
+        IRubyObject id = name instanceof RubySymbol || name instanceof RubyString ?
+                name : RubySymbol.prepareID(getRuntime().getCurrentContext(), name);
+        return RubySymbol.retrieveIDSymbol(id, (sym, newSym) -> {
             if (!sym.validInstanceVariableName()) {
-                throw getRuntime().newNameError("'%1$s' is not allowable as an instance variable name", this, name);
+                throw getRuntime().newNameError("'%1$s' is not allowable as an instance variable name", this, id);
             }
         }).idString();
     }
