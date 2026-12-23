@@ -1570,6 +1570,8 @@ public class RubyRegexp extends RubyObject implements ReOptions, EncodingCapable
         regexp.check(context);
 
         // Joni enables memoization per match attempt. Eligibility does not bound the full search.
+        // isLinear() only accepts bytecode that needs no backtracking stack, so search restarts
+        // do bounded work at each possible start position.
         return asBoolean(context, regexp.pattern.isLinear());
     }
 
