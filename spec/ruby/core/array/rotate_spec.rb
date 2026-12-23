@@ -26,6 +26,12 @@ describe "Array#rotate" do
       [1, 2, 3].rotate(obj).should == [3, 1, 2]
     end
 
+    it "raises a RangeError if #to_int returns an Integer that does not fit in a long" do
+      obj = mock('integer')
+      obj.should_receive(:to_int).and_return(2**64)
+      -> { [1, 2, 3].rotate(obj) }.should raise_error(RangeError)
+    end
+
     it "raises a TypeError if not passed an integer-like argument" do
       -> {
         [1, 2].rotate(nil)

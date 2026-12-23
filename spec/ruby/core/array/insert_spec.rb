@@ -57,6 +57,12 @@ describe "Array#insert" do
     [].insert(-2).should == []
   end
 
+  it "raises a RangeError if #to_int of the position returns an Integer that does not fit in a long" do
+    obj = mock('position')
+    obj.should_receive(:to_int).and_return(2**64)
+    -> { [].insert(obj, 1, 2) }.should raise_error(RangeError)
+  end
+
   it "tries to convert the passed position argument to an Integer using #to_int" do
     obj = mock('2')
     obj.should_receive(:to_int).and_return(2)
