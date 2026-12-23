@@ -1275,7 +1275,11 @@ public class IRRuntimeHelpers {
                                 return self instanceof RubyModule ? (RubyModule) self : self.getMetaClass();
 
                             case INSTANCE_METHOD:
-                                return self.getMetaClass();
+                                // CRuby defines into the class of the method's cref (CREF_CLASS_FOR_DEFINITION in
+                                // vm_define_method, and vm_get_cbase for undef and alias), which is the class or module
+                                // the method was defined in, not the class of self, which may be a singleton class or
+                                // a subclass. That is the frame class here.
+                                return context.getFrameKlazz();
 
                             case SCRIPT_BODY:
                                 return currDynScope.getStaticScope().getModule();

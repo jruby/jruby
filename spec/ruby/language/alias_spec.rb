@@ -274,6 +274,25 @@ describe "The alias keyword" do
     child.instance_method(:parent_method_alias).owner.should == child
     child.instance_methods(false).should include(:parent_method_alias)
   end
+
+  it "defines the alias in the class of the enclosing method when used in an instance method" do
+    parent = Class.new do
+      def value; 5; end
+      def make_alias
+        alias __value value
+      end
+    end
+    child = Class.new(parent)
+
+    obj = child.new
+    obj.singleton_class
+    obj.make_alias
+
+    parent.instance_methods(false).should include(:__value)
+    child.instance_methods(false).should_not include(:__value)
+    obj.singleton_class.instance_methods(false).should_not include(:__value)
+    parent.new.__value.should == 5
+  end
 end
 
 describe "The alias keyword" do
