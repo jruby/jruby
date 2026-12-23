@@ -965,17 +965,15 @@ public class RubyDate extends RubyObject {
     }
 
     // When is the Day of Calendar Reform for this Date object?
+    // MRI: d_lite_start returns a Float, -Infinity for Gregorian and Infinity for Julian
     @JRubyMethod
     public IRubyObject start(ThreadContext context) {
         Chronology chrono = dt.getChronology();
-        if (chrono instanceof GregorianChronology) {
-            return getMetaClass().getConstant(context, "GREGORIAN"); // Date::GREGORIAN (-Date::Infinity)
-        }
-        if (chrono instanceof JulianChronology) {
-            return getMetaClass().getConstant(context, "JULIAN"); // Date::JULIAN (+Date::Infinity)
-        }
+        if (chrono instanceof GregorianChronology) return asFloat(context, Double.NEGATIVE_INFINITY);
+        if (chrono instanceof JulianChronology) return asFloat(context, Double.POSITIVE_INFINITY);
+
         long cutover = DateTimeUtils.toJulianDayNumber(((GJChronology) chrono).getGregorianCutover().getMillis());
-        return new RubyFixnum(context.runtime, cutover);
+        return asFloat(context, (double) cutover);
     }
 
     final int adjustJodaYear(int year) {
