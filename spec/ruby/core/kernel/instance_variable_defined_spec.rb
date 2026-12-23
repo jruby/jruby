@@ -33,6 +33,14 @@ describe "Kernel#instance_variable_defined?" do
     end.should raise_error(TypeError)
   end
 
+  it "raises a NameError with the converted name if passed an object whose #to_str is not allowed" do
+    obj = mock("instance variable name")
+    obj.should_receive(:to_str).and_return("test")
+    -> { @instance.instance_variable_defined?(obj) }.should raise_error(NameError, /test/) { |e|
+      e.name.to_s.should == "test"
+    }
+  end
+
   it "returns false if the instance variable is not defined for different types" do
     [nil, false, true, 1, 2.0, :test, "test"].each do |obj|
       obj.instance_variable_defined?("@goodbye").should be_false

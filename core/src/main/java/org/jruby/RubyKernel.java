@@ -1040,8 +1040,12 @@ public class RubyKernel {
 
         maybeRaiseJavaException(context, arg0);
 
-        RaiseException raise = arg0 instanceof RubyString ?
-                ((RubyException) context.runtime.getRuntimeError().newInstance(context, arg0)).toThrowable() :
+        // MRI: make_exception, a single argument that converts with to_str is the message of a RuntimeError.
+        // An Exception is not checked, as MRI gives Exception its own basic method_missing (Init_eval_method).
+        IRubyObject message = arg0 instanceof RubyException ? context.nil :
+                TypeConverter.checkStringType(context, sites(context).to_str_checked, arg0);
+        RaiseException raise = message != context.nil ?
+                ((RubyException) context.runtime.getRuntimeError().newInstance(context, message)).toThrowable() :
                 convertToException(context, arg0, null).toThrowable();
 
         var exception = raise.getException();
@@ -1093,8 +1097,12 @@ public class RubyKernel {
                 }
                 break;
             case 1:
-                if (args[0] instanceof RubyString) {
-                    raise = ((RubyException) runtimeErrorClass(context).newInstance(context, args, block)).toThrowable();
+                // MRI: make_exception, a single argument that converts with to_str is the message of a RuntimeError.
+                // An Exception is not checked, as MRI gives Exception its own basic method_missing (Init_eval_method).
+                IRubyObject message = args[0] instanceof RubyException ? context.nil :
+                        TypeConverter.checkStringType(context, sites(context).to_str_checked, args[0]);
+                if (message != context.nil) {
+                    raise = ((RubyException) runtimeErrorClass(context).newInstance(context, message, block)).toThrowable();
                 } else {
                     raise = convertToException(context, args[0], null).toThrowable();
                 }
