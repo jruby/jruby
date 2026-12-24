@@ -38,7 +38,9 @@ public class TestJava extends junit.framework.TestCase {
             var invalidator = runtime.getConstantInvalidator("INITIAL_CONTEXT_FACTORY");
             Object generation = invalidator.getData();
 
-            runtime.evalScriptlet("proc {}.to_java(javax.naming.Context)");
+            // A second conversion to a different interface extends a new
+            // singleton class; it must not invalidate either.
+            runtime.evalScriptlet("proc {}.to_java(javax.swing.SwingConstants)");
 
             assertSame("Proc conversion invalidated an unrelated constant lookup", generation, invalidator.getData());
         } finally {
