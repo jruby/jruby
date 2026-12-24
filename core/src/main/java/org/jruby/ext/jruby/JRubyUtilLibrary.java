@@ -106,8 +106,15 @@ public class JRubyUtilLibrary implements Library {
         return setObjectSpaceEnabled(((RubyBasicObject) recv).getCurrentContext(), recv, arg);
     }
 
+    /**
+     * Objects are only tracked when ObjectSpace is enabled at startup, so this does not make each_object work.
+     *
+     * @deprecated Pass -X+O at startup instead.
+     */
     @JRubyMethod(name = { "objectspace=", "object_space=" }, module = true)
+    @Deprecated(since = "10.1.4.0")
     public static IRubyObject setObjectSpaceEnabled(ThreadContext context, IRubyObject recv, IRubyObject arg) {
+        warnDeprecated(context, "JRuby.objectspace= is deprecated; pass -X+O to enable ObjectSpace at startup");
         boolean enabled = arg.isTrue();
         if (enabled) {
             warn(context, "ObjectSpace impacts performance. See https://github.com/jruby/jruby/wiki/PerformanceTuning#dont-enable-objectspace");

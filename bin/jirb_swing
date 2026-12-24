@@ -57,8 +57,6 @@ frame = JFrame.new(FRAME_TITLE).tap do |frame|
   java.awt.EventQueue.invoke_later {  frame.visible = true }
 end
 
-JRuby.objectspace = true # useful for code completion
-
 # From vanilla IRB
 if __FILE__.sub(/file:/, '') == $0.sub(/file:/, '')
   IRB.start(__FILE__)
