@@ -144,25 +144,7 @@ public final class MetaClass extends RubyClass {
         this.attached = attached;
     }
 
-    // Constants brought in by including a module in a singleton class are
-    // only visible through that singleton class's ancestry, so the global
-    // constant invalidators only need to fire if a lookup has actually
-    // searched that ancestry (and may have cached the result).
-    boolean needsConstantInvalidation() {
-        return constantHierarchyQueried;
-    }
-
-    void recordConstantHierarchyLookup() {
-        if (!constantHierarchyQueried) {
-            // Order the first lookup with changes to the singleton class's ancestors.
-            synchronized (getRuntime().getHierarchyLock()) {
-                constantHierarchyQueried = true;
-            }
-        }
-    }
-
     private RubyBasicObject attached;
-    private volatile boolean constantHierarchyQueried;
 
     private static final Logger LOG = LoggerFactory.getLogger(MetaClass.class);
     private static final boolean LOG_SINGLETONS = Options.LOG_SINGLETONS.load();
