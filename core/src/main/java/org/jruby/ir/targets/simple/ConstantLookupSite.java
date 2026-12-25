@@ -37,10 +37,12 @@ public class ConstantLookupSite {
                     module.getConstantNoConstMissing(context, id);
         }
 
-        // Call const_missing or cache
+        // Call const_missing or cache. Lookups through a singleton class
+        // ancestry are not cached, since including a module there does not
+        // invalidate constant caches.
         if (constant == null) {
             constant = module.callMethod(context, "const_missing", name);
-        } else {
+        } else if (module == null || !module.isSingleton()) {
             // recache
             Invalidator invalidator = context.runtime.getConstantInvalidator(id);
             cache = new ConstantCache(constant, invalidator.getData(), invalidator);
@@ -82,7 +84,8 @@ public class ConstantLookupSite {
         IRubyObject constant = module.getConstantNoConstMissingSkipAutoload(context, id);
         if (constant == null) {
             constant = UndefinedValue.UNDEFINED;
-        } else {
+        }
+        if (!module.isSingleton()) {
             // recache
             Invalidator invalidator = context.runtime.getConstantInvalidator(id);
             cache = new ConstantCache(constant, invalidator.getData(), invalidator, module.id);
@@ -103,7 +106,7 @@ public class ConstantLookupSite {
         IRubyObject constant = publicOnly ?
                 module.getConstantFromNoConstMissing(context, id, false) :
                 module.getConstantNoConstMissing(context, id);
-        if (constant != null) {
+        if (constant != null && !module.isSingleton()) {
             Invalidator invalidator = context.runtime.getConstantInvalidator(id);
             cache = new ConstantCache(constant, invalidator.getData(), invalidator, module.id);
         }
