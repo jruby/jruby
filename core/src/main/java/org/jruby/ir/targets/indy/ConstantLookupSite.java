@@ -84,19 +84,29 @@ public class ConstantLookupSite extends MutableCallSite {
         // Lexical lookup
         // get switchpoint before value
         SwitchPoint switchPoint = getSwitchPointForConstant(context);
-        IRubyObject constant = noCacheSearchConst(context, staticScope);
+        IRubyObject constant = staticScope.getScopedConstant(context, name);
 
-        // Call const_missing or cache
+        boolean cacheable = true;
         if (constant == null) {
-            if (callConstMissing) {
-                return staticScope.getModule().callMethod(context, "const_missing", getSymbolicName(context));
-            } else {
-                return UndefinedValue.UNDEFINED;
+            RubyModule module = staticScope.getModule();
+            constant = publicOnly ?
+                    module.getConstantFromNoConstMissing(context, name, false) :
+                    module.getConstantNoConstMissing(context, name);
+
+            // Lookups through a singleton class ancestry are not cached,
+            // since including a module there does not invalidate constant
+            // caches.
+            cacheable = !module.isSingleton();
+
+            if (constant == null) {
+                constant = callConstMissing ?
+                        module.callMethod(context, "const_missing", getSymbolicName(context)) :
+                        UndefinedValue.UNDEFINED;
             }
         }
 
         // bind constant until invalidated
-        bind(staticScope, switchPoint, constant, SC());
+        if (cacheable) bind(staticScope, switchPoint, constant, SC());
 
         if (Options.INVOKEDYNAMIC_LOG_CONSTANTS.load()) {
             LOG.info(name + "\tretrieved and cached from scope (searchConst) " + staticScope.getIRScope());
@@ -152,8 +162,9 @@ public class ConstantLookupSite extends MutableCallSite {
             return UndefinedValue.UNDEFINED;
         }
 
-        // bind constant until invalidated
-        bind(module, switchPoint, constant, SMFC());
+        // bind constant until invalidated, unless the lookup searched a
+        // singleton class ancestry (see searchConst)
+        if (!module.isSingleton()) bind(module, switchPoint, constant, SMFC());
 
         if (Options.INVOKEDYNAMIC_LOG_CONSTANTS.load()) {
             LOG.info(name + "\tretrieved and cached from module (searchModuleForConst) " + cmVal.getMetaClass());// + " added to PIC" + extractSourceInfo(site));
@@ -190,10 +201,13 @@ public class ConstantLookupSite extends MutableCallSite {
         IRubyObject constant = module.getConstantNoConstMissingSkipAutoload(context, name);
         if (constant == null) constant = UndefinedValue.UNDEFINED;
 
-        // bind constant until invalidated
-        bind(module, switchPoint, constant, ISC());
+        // bind constant until invalidated, unless the lookup searched a
+        // singleton class ancestry (see searchConst)
+        if (!module.isSingleton()) {
+            bind(module, switchPoint, constant, ISC());
 
-        tracker.addType(module.id);
+            tracker.addType(module.id);
+        }
 
         if (Options.INVOKEDYNAMIC_LOG_CONSTANTS.load()) {
             LOG.info(name + "\tconstant cached from type (inheritanceSearchConst) " + cmVal.getMetaClass());
