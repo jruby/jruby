@@ -49,7 +49,7 @@ public class TestJava extends junit.framework.TestCase {
     }
 
     @Test
-    public void testProcConversionInvalidatesCachedConstantsOnItsSingletonClass() {
+    public void testProcConversionDoesNotStaleConstantsOnItsSingletonClass() {
         Ruby runtime = Ruby.newInstance();
         try {
             var result = runtime.evalScriptlet("""
@@ -62,6 +62,43 @@ public class TestJava extends junit.framework.TestCase {
                     before = lookup(singleton)
                     callback.to_java(iface)
                     before == :before && lookup(singleton) == expected
+                    """);
+            assertTrue(result.isTrue());
+        } finally {
+            runtime.tearDown();
+        }
+    }
+
+    @Test
+    public void testExtendIncludePrependDoNotStaleSingletonConstantLookups() {
+        Ruby runtime = Ruby.newInstance();
+        try {
+            var result = runtime.evalScriptlet("""
+                    base = Class.new { const_set(:X, :base); const_set(:Y, :base); const_set(:Z, :base) }
+                    ext = Module.new { const_set(:X, :extended) }
+                    inc = Module.new { const_set(:Y, :included) }
+                    pre = Module.new { const_set(:Z, :prepended) }
+                    def lookup_x(mod) = mod::X
+                    def lookup_y(mod) = mod::Y
+                    def lookup_z(mod) = mod::Z
+                    obj = base.new
+                    singleton = obj.singleton_class
+                    before = [lookup_x(singleton), lookup_y(singleton), lookup_z(singleton)]
+                    obj.extend(ext)
+                    singleton.include(inc)
+                    singleton.prepend(pre)
+                    after = [lookup_x(singleton), lookup_y(singleton), lookup_z(singleton)]
+
+                    other = base.new
+                    class << other
+                      def lookup_x = X
+                    end
+                    before_x = other.lookup_x
+                    other.extend(ext)
+
+                    before == [:base, :base, :base] &&
+                      after == [:extended, :included, :prepended] &&
+                      before_x == :base && other.lookup_x == :extended
                     """);
             assertTrue(result.isTrue());
         } finally {
