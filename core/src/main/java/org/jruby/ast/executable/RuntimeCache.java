@@ -364,8 +364,17 @@ public class RuntimeCache {
     public IRubyObject reCache(ThreadContext context, StaticScope scope, String name, int index) {
         Invalidator invalidator = context.runtime.getConstantInvalidator(name);
         Object newGeneration = invalidator.getData();
-        IRubyObject value = scope.getConstant(context, name);
-        if (value != null) {
+        // Lexical hits are cacheable; inheritance lookups through a
+        // singleton class ancestry are not, since including a module there
+        // does not invalidate constant caches.
+        IRubyObject value = scope.getScopedConstant(context, name);
+        boolean cacheable = value != null;
+        if (!cacheable) {
+            RubyModule module = scope.getModule();
+            value = module.getConstantNoConstMissing(context, name);
+            cacheable = !module.isSingleton();
+        }
+        if (value != null && cacheable) {
             constants[index] = new ConstantCache(value, newGeneration, invalidator);
         } else {
             constants[index] = null;
@@ -389,7 +398,7 @@ public class RuntimeCache {
         Object newGeneration = invalidator.getData();
         IRubyObject value = target.getConstantFromNoConstMissing(context, name, false);
 
-        constants[index] = value != null ?
+        constants[index] = value != null && !target.isSingleton() ?
                 new ConstantCache(value, newGeneration, invalidator, target.id) : null;
 
         return value;

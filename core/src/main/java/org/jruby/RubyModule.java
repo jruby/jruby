@@ -2325,6 +2325,12 @@ public class RubyModule extends RubyObject {
     }
 
     private void invalidateConstantCacheForModuleInclusion(ThreadContext context, RubyModule module) {
+        // Constants brought in by including a module in a singleton class are
+        // only visible through that singleton class's ancestry, and lookups
+        // through a singleton class ancestry are not cached, so there is
+        // nothing to invalidate.
+        if (this instanceof MetaClass) return;
+
         Map<String, Invalidator> invalidators = null;
         for (RubyModule mod : gatherModules(module)) {
             for (String name : mod.getConstantMap().keySet()) {
