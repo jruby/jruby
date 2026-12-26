@@ -4636,6 +4636,12 @@ public final class Ruby implements Constantizable {
         return objectSpaceEnabled;
     }
 
+    /**
+     * Objects are only tracked when ObjectSpace is enabled at startup.
+     *
+     * @deprecated Use {@link RubyInstanceConfig#setObjectSpaceEnabled(boolean)} before creating the runtime.
+     */
+    @Deprecated(since = "10.1.4.0")
     public void setObjectSpaceEnabled(boolean objectSpaceEnabled) {
         this.objectSpaceEnabled = objectSpaceEnabled;
     }
