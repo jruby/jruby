@@ -167,4 +167,53 @@ describe "Socket.pair" do
   ensure
     IO.instance_method(:close).bind_call(sockets[1]) if sockets
   end
+
+  platform_is_not :windows do
+    describe 'using :UNIX and :DGRAM' do
+      before :each do
+        @s1, @s2 = Socket.pair(:UNIX, :DGRAM)
+      end
+
+      after :each do
+        @s1&.close
+        @s2&.close
+      end
+
+      it 'keeps message boundaries' do
+        @s1.send("ab", 0)
+        @s1.send("cd", 0)
+        @s2.recv(10).should == "ab"
+        @s2.recv(10).should == "cd"
+      end
+
+      it 'returns :wait_readable from #read_nonblock when no message is queued' do
+        @s2.read_nonblock(5, exception: false).should == :wait_readable
+      end
+
+      it 'is not readable for IO.select while no message is queued' do
+        IO.select([@s2], nil, nil, 0).should == nil
+      end
+
+      it 'is readable for IO.select once a message is queued' do
+        @s1.send("abc", 0)
+        IO.select([@s2], nil, nil, 2).should == [[@s2], [], []]
+        @s2.read_nonblock(5).should == "abc"
+      end
+
+      it 'waits in #read until a message arrives' do
+        thread = Thread.new { @s2.read(4) }
+        Thread.pass until thread.stop?
+        @s1.send("late", 0)
+        thread.value.should == "late"
+      end
+
+      it 'still waits in #read after #read_nonblock' do
+        @s2.read_nonblock(5, exception: false).should == :wait_readable
+        thread = Thread.new { @s2.read(4) }
+        Thread.pass until thread.stop?
+        @s1.send("late", 0)
+        thread.value.should == "late"
+      end
+    end
+  end
 end

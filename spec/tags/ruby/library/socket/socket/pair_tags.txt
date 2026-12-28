@@ -1,1 +1,7 @@
 windows:Socket#pair ensures the returned sockets are connected
+fails(UNIX DGRAM socketpair needs the FFM backend, JDK 22+):Socket.pair using :UNIX and :DGRAM keeps message boundaries
+fails(UNIX DGRAM socketpair needs the FFM backend, JDK 22+):Socket.pair using :UNIX and :DGRAM returns :wait_readable from #read_nonblock when no message is queued
+fails(UNIX DGRAM socketpair needs the FFM backend, JDK 22+):Socket.pair using :UNIX and :DGRAM is readable for IO.select once a message is queued
+fails(UNIX DGRAM socketpair needs the FFM backend, JDK 22+):Socket.pair using :UNIX and :DGRAM waits in #read until a message arrives
+fails(UNIX DGRAM socketpair needs the FFM backend, JDK 22+):Socket.pair using :UNIX and :DGRAM still waits in #read after #read_nonblock
+fails(UNIX DGRAM socketpair needs the FFM backend, JDK 22+):Socket.pair using :UNIX and :DGRAM is not readable for IO.select while no message is queued

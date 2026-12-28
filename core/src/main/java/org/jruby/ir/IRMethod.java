@@ -55,6 +55,16 @@ import java.util.Map;
 import static org.jruby.api.Error.runtimeError;
 
 public class IRMethod extends IRScope {
+    private IRClosure definedFrom;
+
+    public void setDefinedFrom(IRClosure closure) {
+        this.definedFrom = closure;
+    }
+
+    public IRClosure getDefinedFrom() {
+        return definedFrom;
+    }
+
     public final boolean isInstanceMethod;
 
     // Argument description

@@ -89,6 +89,7 @@ public class Addrinfo extends RubyObject {
     public Addrinfo(Ruby runtime, RubyClass cls, InetAddress inetAddress) {
         super(runtime, cls);
         this.socketAddress = new InetSocketAddress(inetAddress, 0);
+        this.pfamily = ProtocolFamily.valueOf(getAddressFamily().intValue()); // getifaddrs: PF_INET/PF_INET6 (MRI)
         this.socketType = SocketType.SOCKET;
     }
 
@@ -133,6 +134,17 @@ public class Addrinfo extends RubyObject {
         this.socketAddress = socketAddress;
         this.pfamily = ProtocolFamily.valueOf(getAddressFamily().intValue());
         setSockAndProtocol(SOCK_STREAM);
+    }
+
+    /** A socket's own local_address/remote_address. */
+    static Addrinfo socketAddress(Ruby runtime, RubyClass cls, InetSocketAddress address, Sock sock, SocketType socketType) {
+        Addrinfo addrinfo = new Addrinfo(runtime, cls, address, sock, socketType);
+        addrinfo.protocol = Protocol.getProtocolByNumber(0);
+        return addrinfo;
+    }
+
+    void setProtocol(Protocol protocol) {
+        this.protocol = protocol;
     }
 
     public int getPort() {
@@ -271,6 +283,10 @@ public class Addrinfo extends RubyObject {
                     IRubyObject service = sockaddAry.entry(1).convertToInteger();
                     IRubyObject nodename = sockaddAry.entry(2);
                     String numericnode = sockaddAry.entry(3).convertToString().toString();
+                    if (numericnode.isEmpty() && (nodename.isNil() || nodename.convertToString().isEmpty())) {
+                        numericnode = af == AF_INET6 ? "::" : "0.0.0.0";
+                        nodename = context.nil;
+                    }
                     int _port = toInt(context, service);
 
                     InetAddress inetAddress;
@@ -304,6 +320,7 @@ public class Addrinfo extends RubyObject {
                     // constants and netdb not lining up (constants which should not exist of db entries not existing
                     // which should).
                     this.protocol = Protocol.getProtocolByNumber(proto);
+                    this.rawProtocol = proto;
                     return;
                 } else {
                     throw sockerr(runtime, "getaddrinfo: unknown address family: " + protocolFamilyArg);
@@ -345,7 +362,9 @@ public class Addrinfo extends RubyObject {
         }
         
         if ((pfamily == PF_INET || pfamily == PF_INET6) && (sock == SOCK_STREAM || sock == SOCK_DGRAM)) {
-            val.append(" ").append(protocol.getName().toUpperCase());
+            String name = protocol == null || protocol.getProto() == 0 ?
+                    (sock == SOCK_STREAM ? "TCP" : "UDP") : protocol.getName().toUpperCase();
+            val.append(" ").append(name);
         } else if (sock != null) {
             val.append(" ").append(sock.name().toUpperCase());
         } else if (protocol != null && protocol.getProto() != 0) {
@@ -362,9 +381,12 @@ public class Addrinfo extends RubyObject {
 
     @JRubyMethod
     public IRubyObject inspect_sockaddr(ThreadContext context) {
+        if (socketAddress == null) return newString(context, "empty-sockaddr");
+
         if (socketAddress instanceof UnixSocketAddress) {
             String path = getUnixSocketAddress().path();
 
+            if (path == null || path.isEmpty()) return newString(context, "empty-path-AF_UNIX-sockaddr");
             return newString(context, path.startsWith("/") ? path : "UNIX " + path);
         }
 
@@ -459,11 +481,13 @@ public class Addrinfo extends RubyObject {
 
     @JRubyMethod
     public IRubyObject afamily(ThreadContext context) {
+        if (interfaceLink && org.jruby.platform.Platform.IS_LINUX) return asFixnum(context, AF_PACKET);
         return asFixnum(context, getAddressFamily().intValue());
     }
 
     @JRubyMethod
     public IRubyObject pfamily(ThreadContext context) {
+        if (interfaceLink && org.jruby.platform.Platform.IS_LINUX) return asFixnum(context, AF_PACKET); // PF_PACKET == AF_PACKET
         return asFixnum(context, pfamily.intValue());
     }
 
@@ -475,11 +499,13 @@ public class Addrinfo extends RubyObject {
     @JRubyMethod
     public IRubyObject protocol(ThreadContext context) {
         // Any unknown protocol will end up null but the one case we see is IPPROTO_RAW is not listed in /etc/protocols
+        if (protocol == null && rawProtocol >= 0) return asFixnum(context, rawProtocol);
         return asFixnum(context, protocol == null ? 255 : protocol.getProto());
     }
 
     @JRubyMethod
     public IRubyObject canonname(ThreadContext context) {
+        if (canonnameOverride != null) return newString(context, canonnameOverride);
         if (!displaysCanonical) return context.nil;
 
         if (socketAddress instanceof InetSocketAddress) {
@@ -889,7 +915,7 @@ public class Addrinfo extends RubyObject {
             serviceName = getUnixSocketAddress().path();
         } else {
             // like getnameinfo(3), which knows only the port and NI_DGRAM, not our socket type or protocol
-            Service service = Service.getServiceByPort(getPort(), (flags & NameInfo.NI_DGRAM.intValue()) != 0 ? "udp" : "tcp");
+            Service service = SocketUtils.serviceByPort(getPort(), (flags & NameInfo.NI_DGRAM.intValue()) != 0 ? "udp" : "tcp");
             serviceName = service == null ? Integer.toString(getPort()) : service.getName();
         }
 
@@ -897,16 +923,10 @@ public class Addrinfo extends RubyObject {
     }
 
 
-    @JRubyMethod(notImplemented = true)
-    public IRubyObject marshal_dump(ThreadContext context) {
-        // unimplemented
-        return context.nil;
-    }
-
-    @JRubyMethod(notImplemented = true)
-    public IRubyObject marshal_load(ThreadContext context, IRubyObject arg) {
-        // unimplemented
-        return context.nil;
+    @JRubyMethod(name = "__canonname=", visibility = Visibility.PRIVATE)
+    public IRubyObject set_canonname(ThreadContext context, IRubyObject name) {
+        canonnameOverride = name.isNil() ? null : name.convertToString().toString();
+        return name;
     }
 
     @JRubyMethod
@@ -975,6 +995,8 @@ public class Addrinfo extends RubyObject {
     private SocketType socketType;
     private String interfaceName;
     private boolean interfaceLink;
+    private int rawProtocol = -1;
+    private String canonnameOverride;
     private NetworkInterface networkInterface;
     private boolean isBroadcast;
     private boolean displaysCanonical;

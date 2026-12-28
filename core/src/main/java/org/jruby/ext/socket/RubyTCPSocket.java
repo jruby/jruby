@@ -100,7 +100,9 @@ public class RubyTCPSocket extends RubyIPSocket {
         // open_timeout covers the whole call, from resolving the host to the last connection attempt
         long deadline = openTimeout.isNil() ? 0 : System.nanoTime() + toNanos(context, openTimeout);
 
-        InetAddress[] addresses = resolve(context, remoteHost, remotePort, openTimeout.isNil() ? resolvTimeout : openTimeout);
+        InetAddress[] addresses = host.isNil() ?
+                new InetAddress[] { InetAddress.getByName("::1"), InetAddress.getByName("127.0.0.1") } :
+                resolve(context, remoteHost, remotePort, openTimeout.isNil() ? resolvTimeout : openTimeout);
 
         for (InetAddress address: addresses) {
             if (deadline != 0 && System.nanoTime() >= deadline) throw userSpecifiedTimeout(context, remoteHost, remotePort);
@@ -302,10 +304,10 @@ public class RubyTCPSocket extends RubyIPSocket {
             var addr = SocketUtils.getRubyInetAddress(context, hostname.convertToString().toString());
 
             return RubyArray.newArray(context.runtime,
-                    newString(context, do_not_reverse_lookup(context, recv).isTrue() ? addr.getHostAddress() : addr.getCanonicalHostName()),
+                    newString(context, do_not_reverse_lookup(context, recv).isTrue() ? SocketUtils.ipString(addr) : addr.getCanonicalHostName()),
                     newEmptyArray(context),
                     asFixnum(context, addr instanceof Inet4Address ? AF_INET.longValue() : AF_INET6.longValue()),
-                    newString(context, addr.getHostAddress()));
+                    newString(context, SocketUtils.ipString(addr)));
         }
         catch(UnknownHostException e) {
             throw ResolutionError.newNameNotKnown(context);
