@@ -43,6 +43,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.SwitchPoint;
 import java.lang.invoke.VarHandle;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -128,7 +129,7 @@ import org.jruby.runtime.marshal.MarshalDumper;
 import org.jruby.runtime.marshal.MarshalLoader;
 import org.jruby.runtime.opto.Invalidator;
 import org.jruby.runtime.opto.OptoFactory;
-import org.jruby.runtime.opto.SwitchPointInvalidator;
+import org.jruby.runtime.opto.LinkedSwitchPoint;
 import org.jruby.runtime.profile.MethodEnhancer;
 import org.jruby.util.RubyStringBuilder;
 import org.jruby.util.ByteList;
@@ -2493,21 +2494,48 @@ public class RubyModule extends RubyObject {
 
     public LookupCache acquireLookupCache(String id) {
         int token = generation;
-        var switchPoints = new ArrayList<SwitchPoint>();
+        LinkedSwitchPoint guard = null;
         // This flattens some of the recursion that would be otherwise be necessary.
         // Used to recurse up the class hierarchy which got messy with prepend.
-        for (RubyModule module = this; module != null; module = module.getSuperClass()) {
-            // Only recurs if module is an IncludedModuleWrapper.
-            // This way only the recursion needs to be handled differently on
-            // IncludedModuleWrapper.
-            DynamicMethod method = module.findMethodForLookupCache(id, switchPoints);
+        int depth = 0;
+        for (RubyModule module = this; module != null; module = module.getSuperClass(), depth++) {
+            // taken before the search, so a change racing with it still invalidates the guard
+            guard = lookupGuard(depth, module.getLookupSwitchPoint(), guard);
+            DynamicMethod method = module.searchMethodCommon(id);
             if (method != null) {
                 if (method.isNull()) break; // return null entry below to trigger method_missing
-                return new LookupCache(cacheEntryFactory.newCacheEntry(id, method, module, token), switchPoints.toArray(SwitchPoint[]::new));
+                return new LookupCache(cacheEntryFactory.newCacheEntry(id, method, module, token), guard);
             }
         }
-        // No method found, return undefined with gathered SwitchPoints
-        return new LookupCache(CacheEntry.NULL_CACHE, switchPoints.toArray(SwitchPoint[]::new));
+        // No method found, return undefined guarded by the whole chain
+        return new LookupCache(CacheEntry.NULL_CACHE, guard);
+    }
+
+    // guard for the first depth + 1 modules this class searches:
+    // linked from guard "before" and the module's own SwitchPoint
+    private LinkedSwitchPoint lookupGuard(int depth, LinkedSwitchPoint moduleSwitchPoint, LinkedSwitchPoint parent) {
+        if (parent == null) return moduleSwitchPoint;
+
+        LinkedSwitchPoint[] guards = lookupGuards;
+        if (guards != null && depth < guards.length) {
+            LinkedSwitchPoint guard = guards[depth];
+            if (guard != null && guard.isLinkOf(parent, moduleSwitchPoint)) return guard;
+        }
+
+        WeakReference<RubyModule> owner = lookupGuardOwner;
+        if (owner == null) lookupGuardOwner = owner = new WeakReference<>(this);
+        LinkedSwitchPoint guard = LinkedSwitchPoint.link(parent, moduleSwitchPoint, owner);
+
+        // racing lookups may lose each other's entries (those only miss on sharing)
+        if (guards == null) {
+            guards = new LinkedSwitchPoint[Math.max(8, depth + 1)];
+        } else if (depth >= guards.length) {
+            guards = Arrays.copyOf(guards, Math.max(guards.length * 2, depth + 1));
+        }
+        guards[depth] = guard;
+        lookupGuards = guards;
+
+        return guard;
     }
 
     @CRuby(value = "resolve_refined_method", file = "vm_method.c")
@@ -2566,10 +2594,9 @@ public class RubyModule extends RubyObject {
         return getMethods().get(id);
     }
 
-    // The local method resolution logic. Overridden in IncludedModuleWrapper for recursion.
-    protected DynamicMethod findMethodForLookupCache(String id, List<SwitchPoint> switchPoints) {
-        switchPoints.add(switchPointInvalidator.getSwitchPoint());
-        return searchMethodCommon(id);
+    // Overridden in IncludedModuleWrapper to use the origin's.
+    protected LinkedSwitchPoint getLookupSwitchPoint() {
+        return switchPointInvalidator.getSwitchPoint();
     }
 
     @Deprecated(since = "10.0.0.0")
@@ -7260,8 +7287,12 @@ public class RubyModule extends RubyObject {
     // Invalidator used for method caches
     protected final Invalidator methodInvalidator;
 
-    // SwitchPoint invalidator for local invalidation
-    protected final SwitchPointInvalidator switchPointInvalidator = new SwitchPointInvalidator();
+    // SwitchPoint invalidator for local invalidation, also fires the lookup guards linked through this module
+    protected final LinkedSwitchPoint.Invalidator switchPointInvalidator = new LinkedSwitchPoint.Invalidator();
+
+    // lookup guards by chain depth, see lookupGuard
+    private volatile LinkedSwitchPoint[] lookupGuards;
+    private volatile WeakReference<RubyModule> lookupGuardOwner;
 
     // track last size to avoid thrashing
     private int lastInvalidatorSize = 4;
