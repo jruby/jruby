@@ -152,6 +152,8 @@ public final class ThreadContext {
     public final static int CALL_KEYWORD_EMPTY = 1 << 3;
     // The callInfo for this call has been restored from an enclosing forwarding argument list.
     public final static int CALL_FORWARDING =    1 << 4;
+    // keywords hash was built for this call alone (literal keywords at a Ruby call site), callee may consume it
+    public final static int CALL_KEYWORD_FRESH = 1 << 5;
 
     public int callInfo;
 
