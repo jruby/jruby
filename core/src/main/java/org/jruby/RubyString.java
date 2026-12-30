@@ -1685,7 +1685,9 @@ public class RubyString extends RubyObject implements CharSequence, EncodingCapa
 
     // rb_str_buf_append against ptr
     public final int catWithCodeRange(ByteList other, int codeRange) {
-        return EncodingUtils.encCrStrBufCat(metaClass.runtime, this, other, other.getEncoding(), codeRange);
+        return EncodingUtils.encCrStrBufCat(metaClass.runtime, this,
+            other.getUnsafeBytes(), other.getBegin(), other.getRealSize(), other.getEncoding(), codeRange
+        );
     }
 
     /**
