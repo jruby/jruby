@@ -650,12 +650,15 @@ public class RubyStruct extends RubyObject {
         return recv.size(context);
     }
 
+    /**
+     * @deprecated Use {@link #set(ThreadContext, IRubyObject, int)}
+     */
     @Deprecated(since = "10.0.0.0")
     public IRubyObject set(IRubyObject value, int index) {
         return set(getCurrentContext(), value, index);
     }
 
-    private IRubyObject set(ThreadContext context, IRubyObject value, int index) {
+    public IRubyObject set(ThreadContext context, IRubyObject value, int index) {
         modify(context);
 
         return values[index] = value;
