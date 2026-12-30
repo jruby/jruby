@@ -8,6 +8,7 @@ import org.jruby.ir.operands.Label;
 import org.jruby.ir.operands.Operand;
 import org.jruby.ir.operands.UndefinedValue;
 import org.jruby.ir.persistence.IRReaderDecoder;
+import org.jruby.ir.runtime.IRRuntimeHelpers;
 import org.jruby.ir.transformations.inlining.CloneInfo;
 import org.jruby.parser.StaticScope;
 import org.jruby.runtime.DynamicScope;
@@ -51,7 +52,7 @@ public class BNEInstr extends TwoOperandBranchInstr implements FixedArityInstr {
         if (getArg2() == context.getRuntime().getIRManager().getNil() || getArg2() == UndefinedValue.UNDEFINED) {
             eql = value1 == value2;
         } else {
-            eql = ((IRubyObject) value1).op_equal(context, (IRubyObject) value2).isTrue();
+            eql = IRRuntimeHelpers.isTrue(((IRubyObject) value1).op_equal(context, (IRubyObject) value2));
         }
         return !eql ? getJumpTarget().getTargetPC() : ipc;
     }

@@ -523,6 +523,13 @@ public class IRRuntimeHelpers {
         return runtime.newProc(LAMBDA, block);
     }
 
+    // isTrue() is final on RubyBasicObject: calling it there lets C2 inline it, an interface call
+    // on IRubyObject is not devirtualized at megamorphic truthiness sites
+    @JIT
+    public static boolean isTrue(IRubyObject obj) {
+        return ((RubyBasicObject) obj).isTrue();
+    }
+
     @JIT
     public static IRubyObject yield(ThreadContext context, Block b, IRubyObject yieldVal, boolean unwrapArray) {
         return (unwrapArray && (yieldVal instanceof RubyArray)) ? b.yieldArray(context, yieldVal, null) : b.yield(context, yieldVal);

@@ -817,7 +817,7 @@ public class JVMVisitor extends IRVisitor {
         if (arg1 instanceof TemporaryBooleanVariable || arg1 instanceof UnboxedBoolean) {
             jvmMethod().getBranchCompiler().bfalse(getJVMLabel(bFalseInstr.getJumpTarget())); // no need to unbox
         } else {
-            jvmAdapter().invokeinterface(p(IRubyObject.class), "isTrue", sig(boolean.class)); // unbox
+            jvmMethod().invokeIRHelper("isTrue", sig(boolean.class, IRubyObject.class)); // unbox
             jvmMethod().getBranchCompiler().bfalse(getJVMLabel(bFalseInstr.getJumpTarget()));
         }
     }

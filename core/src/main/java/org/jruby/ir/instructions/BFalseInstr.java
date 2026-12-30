@@ -7,6 +7,7 @@ import org.jruby.ir.operands.Boolean;
 import org.jruby.ir.operands.Label;
 import org.jruby.ir.operands.Operand;
 import org.jruby.ir.persistence.IRReaderDecoder;
+import org.jruby.ir.runtime.IRRuntimeHelpers;
 import org.jruby.ir.transformations.inlining.CloneInfo;
 import org.jruby.parser.StaticScope;
 import org.jruby.runtime.DynamicScope;
@@ -43,6 +44,6 @@ public class BFalseInstr extends OneOperandBranchInstr implements FixedArityInst
     @Override
     public int interpretAndGetNewIPC(ThreadContext context, DynamicScope currDynScope, StaticScope currScope, IRubyObject self, Object[] temp, int ipc) {
         Object value1 = getArg1().retrieve(context, self, currScope, currDynScope, temp);
-        return !((IRubyObject)value1).isTrue() ? getJumpTarget().getTargetPC() : ipc;
+        return !IRRuntimeHelpers.isTrue((IRubyObject) value1) ? getJumpTarget().getTargetPC() : ipc;
     }
 }
