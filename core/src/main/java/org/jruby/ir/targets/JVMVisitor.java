@@ -5,6 +5,7 @@ import org.jruby.Ruby;
 import org.jruby.RubyArray;
 import org.jruby.RubyBoolean;
 import org.jruby.RubyClass;
+import org.jruby.RubyBignum;
 import org.jruby.RubyComplex;
 import org.jruby.RubyFixnum;
 import org.jruby.RubyFloat;
@@ -12,6 +13,8 @@ import org.jruby.RubyHash;
 import org.jruby.RubyModule;
 import org.jruby.RubyProc;
 import org.jruby.RubyRange;
+import org.jruby.RubyRational;
+import org.jruby.RubyRegexp;
 import org.jruby.RubyString;
 import org.jruby.RubySymbol;
 import org.jruby.compiler.NotCompilableException;
@@ -85,6 +88,7 @@ import java.lang.invoke.MethodType;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -2882,9 +2886,12 @@ public class JVMVisitor extends IRVisitor {
         if (operands.length > 0) {
             // TODO: these are iterating twice
             if (stream(operands).allMatch(o -> o instanceof Fixnum)) {
-                List<Long> list = stream(operands).map(o -> ((Fixnum) o).getValue()).toList();
-                jvmMethod().getValueCompiler().pushFixnumArray(list);
-                return;
+                // Larger values go through Fixnum below, so a literal used twice stays one object.
+                if (stream(operands).allMatch(o -> RubyFixnum.fixnumable(((Fixnum) o).getValue()))) {
+                    List<Long> list = stream(operands).map(o -> ((Fixnum) o).getValue()).toList();
+                    jvmMethod().getValueCompiler().pushFixnumArray(list);
+                    return;
+                }
             } else if (stream(operands).allMatch(o -> o instanceof Fixnum)) {
                 List<Double> list = stream(operands).map(o -> ((Float) o).getValue()).toList();
                 jvmMethod().getValueCompiler().pushFloatArray(list);
@@ -2900,8 +2907,7 @@ public class JVMVisitor extends IRVisitor {
         jvmMethod().getDynamicValueCompiler().array(operands.length);
     }
 
-    @Override
-    public void Bignum(Bignum bignum) {
+    private void pushBignum(Bignum bignum) {
         jvmMethod().getValueCompiler().pushBignum(bignum.value);
     }
 
@@ -2925,8 +2931,7 @@ public class JVMVisitor extends IRVisitor {
         LocalVariable(closurelocalvariable);
     }
 
-    @Override
-    public void Complex(Complex complex) {
+    private void pushComplex(Complex complex) {
         Operand number = complex.getNumber();
         ValueCompiler valueCompiler = jvmMethod().getValueCompiler();
 
@@ -2969,8 +2974,7 @@ public class JVMVisitor extends IRVisitor {
         jvmMethod().invokeIRHelper("getFileNameStringFromScope", sig(RubyString.class, ThreadContext.class, StaticScope.class));
     }
 
-    @Override
-    public void Fixnum(Fixnum fixnum) {
+    private void pushFixnum(Fixnum fixnum) {
         jvmMethod().getValueCompiler().pushFixnum(fixnum.getValue());
     }
 
@@ -3075,13 +3079,11 @@ public class JVMVisitor extends IRVisitor {
         }
     }
 
-    @Override
-    public void Rational(Rational rational) {
+    private void pushRational(Rational rational) {
         jvmMethod().getValueCompiler().pushRational(rational.getNumerator(), rational.getDenominator());
     }
 
-    @Override
-    public void Range(Range range) {
+    private void pushRange(Range range) {
         ValueCompiler valueCompiler = jvmMethod().getValueCompiler();
         ImmutableLiteral begin = range.getBegin();
         ImmutableLiteral end = range.getEnd();
@@ -3107,8 +3109,7 @@ public class JVMVisitor extends IRVisitor {
                 range.isExclusive());
     }
 
-    @Override
-    public void Regexp(Regexp regexp) {
+    private void pushRegexp(Regexp regexp) {
         jvmMethod().getValueCompiler().pushRegexp(regexp.getSource(), regexp.options.toEmbeddedOptions());
     }
 
@@ -3247,6 +3248,82 @@ public class JVMVisitor extends IRVisitor {
         return scopeField;
     }
 
+    @Override
+    public void Bignum(Bignum bignum) {
+        pushSharedLiteral(bignum, RubyBignum.class, () -> pushBignum(bignum));
+    }
+
+    @Override
+    public void Complex(Complex complex) {
+        pushSharedLiteral(complex, RubyComplex.class, () -> pushComplex(complex));
+    }
+
+    @Override
+    public void Fixnum(Fixnum fixnum) {
+        // Inside CRuby's fixnum range equal? compares values, so only larger values need to be shared.
+        if (RubyFixnum.fixnumable(fixnum.getValue())) {
+            pushFixnum(fixnum);
+        } else {
+            pushSharedLiteral(fixnum, IRubyObject.class, () -> pushFixnum(fixnum));
+        }
+    }
+
+    @Override
+    public void Rational(Rational rational) {
+        pushSharedLiteral(rational, RubyRational.class, () -> pushRational(rational));
+    }
+
+    @Override
+    public void Range(Range range) {
+        pushSharedLiteral(range, RubyRange.class, () -> pushRange(range));
+    }
+
+    @Override
+    public void Regexp(Regexp regexp) {
+        pushSharedLiteral(regexp, RubyRegexp.class, () -> pushRegexp(regexp));
+    }
+
+    /**
+     * Push a literal that makes a new object from one method per IR operand, so every use gets the same object.
+     *
+     * Copy propagation can put one literal operand at several instructions (<code>r = /a/; [r, r]</code>), and the
+     * interpreter caches the object in the operand. Indy sites cache the object; AOT sites may not (Bignum), so AOT
+     * also keeps it in a static field.
+     */
+    private void pushSharedLiteral(ImmutableLiteral literal, Class<?> type, Runnable push) {
+        IRBytecodeAdapter method = jvmMethod();
+        String clsName = method.getClassData().clsName;
+        String name = sharedLiterals.get(literal);
+
+        if (name == null) {
+            String fieldName = name = "literal" + method.getClassData().cacheFieldCount.getAndIncrement();
+            boolean cacheInField = bytecodeMode == BytecodeMode.AOT;
+            sharedLiterals.put(literal, name);
+            method.outline(name, MethodType.methodType(type, ThreadContext.class), () -> {
+                SkinnyMethodAdapter adapter = jvmAdapter();
+                org.objectweb.asm.Label done = new org.objectweb.asm.Label();
+
+                if (cacheInField) {
+                    adapter.getClassVisitor().visitField(Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC, fieldName, ci(type), null, null).visitEnd();
+                    adapter.getstatic(clsName, fieldName, ci(type));
+                    adapter.dup();
+                    adapter.ifnonnull(done);
+                    adapter.pop();
+                }
+                push.run();
+                if (cacheInField) {
+                    adapter.dup();
+                    adapter.putstatic(clsName, fieldName, ci(type));
+                }
+                adapter.label(done);
+                adapter.areturn();
+            });
+        }
+
+        method.loadContext();
+        jvmAdapter().invokestatic(clsName, name, sig(type, ThreadContext.class));
+    }
+
     private SkinnyMethodAdapter jvmAdapter() {
         return jvmMethod().adapter;
     }
@@ -3260,6 +3337,7 @@ public class JVMVisitor extends IRVisitor {
     private final Ruby runtime;
     private int methodIndex;
     private final Map<IRClosure, Handle> closuresMap = new HashMap<>();
+    private final Map<ImmutableLiteral, String> sharedLiterals = new IdentityHashMap<>();
     final Map<String, StaticScope> staticScopeMap = new HashMap<>();
     final Map<StaticScope, String> scopeFieldMap = new HashMap<>();
     final Map<String, String> staticScopeDescriptorMap = new HashMap<>();
