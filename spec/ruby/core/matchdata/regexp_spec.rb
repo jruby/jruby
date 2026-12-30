@@ -21,4 +21,11 @@ describe "MatchData#regexp" do
     'he[[o'.gsub('[', ']')
     $~.regexp.should == /\[/
   end
+
+  it "returns a Regexp with fixed encoding for a non-ASCII String pattern" do
+    'aéc'.sub('é', '')
+    $~.regexp.should == Regexp.new('é')
+    $~.regexp.fixed_encoding?.should == true
+    $~.regexp.options.should == Regexp::FIXEDENCODING
+  end
 end
