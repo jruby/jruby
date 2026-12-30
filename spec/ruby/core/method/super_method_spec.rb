@@ -60,5 +60,10 @@ describe "Method#super_method" do
       method = MethodSpecs::InheritedMethods::C.new.method(:meow)
       method.super_method.owner.should == MethodSpecs::InheritedMethods::A
     end
+
+    it "returns the super_method under the original name" do
+      method = MethodSpecs::InheritedMethods::C.new.method(:meow)
+      method.super_method.name.should == :derp
+    end
   end
 end

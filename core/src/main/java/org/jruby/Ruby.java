@@ -514,7 +514,7 @@ public final class Ruby implements Constantizable {
         mutexClass = Mutex.setup(context, threadClass, objectClass);
         conditionVariableClass = ConditionVariable.setup(context, threadClass, objectClass);
         queueClass = Queue.setup(context, threadClass, objectClass);
-        closedQueueError = Queue.setupError(context, queueClass, stopIteration, objectClass);
+        closedQueueError = Queue.setupError(context, stopIteration, objectClass);
         sizedQueueClass = SizedQueue.setup(context, threadClass, queueClass, objectClass);
 
         fiberClass = new ThreadFiberLibrary().createFiberClass(context, objectClass);
