@@ -31,7 +31,7 @@ public class YieldSite extends MutableCallSite {
     private int bindCount;
     private boolean fail;
 
-    private static final int MAX_REBIND = 2;
+    private static final int MAX_REBIND = 4;
 
     private static final Logger LOG = LoggerFactory.getLogger(YieldSite.class);
 
