@@ -545,10 +545,19 @@ public class RubyException extends RubyObject {
      * MRI {@code setup_exception} which fills the backtrace only when it is <code>nil</code>
      */
     public void prepareBacktrace(ThreadContext context) {
-        if (getBacktrace().isNil()) {
+        if (hasNilBacktrace()) {
             clearBacktraceObject();
             captureBacktrace(context);
         }
+    }
+
+    // same as getBacktrace().isNil() without generating the backtrace array
+    private boolean hasNilBacktrace() {
+        IRubyObject backtraceObject = backtrace.backtraceObject;
+        if (backtraceObject != null) return backtraceObject.isNil();
+
+        BacktraceData backtraceData = backtrace.backtraceData;
+        return backtraceData == null || backtraceData == BacktraceData.EMPTY;
     }
 
     public IRubyObject getBacktrace() {
