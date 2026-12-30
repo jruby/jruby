@@ -100,4 +100,15 @@ describe "Fiber#resume" do
     fiber.transfer
     -> { fiber.resume }.should.raise(FiberError, /attempt to resume a transferring fiber/)
   end
+
+  it "resumes a suspended fiber after all new threads from Thread.list are killed" do
+    thread = Thread.new do
+      threads = Thread.list
+      fiber = Fiber.new { Fiber.yield; :second }
+      fiber.resume
+      (Thread.list - threads).each(&:kill)
+      fiber.resume
+    end
+    thread.value.should == :second
+  end
 end
