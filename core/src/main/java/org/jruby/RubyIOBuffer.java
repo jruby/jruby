@@ -13,6 +13,7 @@ import org.jruby.anno.JRubyMethod;
 import org.jruby.runtime.Arity;
 import org.jruby.runtime.Block;
 import org.jruby.runtime.Helpers;
+import org.jruby.runtime.ObjectAllocator;
 import org.jruby.runtime.ThreadContext;
 import org.jruby.runtime.builtin.IRubyObject;
 import org.jruby.util.ByteList;
@@ -30,6 +31,7 @@ import static org.jruby.api.Access.encodingService;
 import static org.jruby.api.Convert.*;
 import static org.jruby.api.Create.*;
 import static org.jruby.api.Error.argumentError;
+import static org.jruby.api.Error.runtimeError;
 import static org.jruby.api.Error.typeError;
 import static org.jruby.api.Warn.warnExperimental;
 
@@ -40,12 +42,26 @@ public class RubyIOBuffer extends RubyObject {
     private static final BigInteger MAX_S128 = BigInteger.ONE.shiftLeft(127).subtract(BigInteger.ONE);
 
     public static RubyClass createIOBufferClass(ThreadContext context, RubyClass Object, RubyModule Comparable, RubyClass IO) {
-        RubyClass IOBuffer = IO.defineClassUnder(context, "Buffer", Object, RubyIOBuffer::new).
+        return IO.defineClassUnder(context, "Buffer", Object, ObjectAllocator.NOT_ALLOCATABLE_ALLOCATOR).
                 include(context, Comparable).
                 defineMethods(context, RubyIOBuffer.class).
                 defineConstants(context, RubyIOBuffer.class);
+    }
 
-        return IOBuffer;
+    public static RubyClass createIOBufferStorageClass(ThreadContext context, RubyClass Buffer) {
+        return Buffer.defineClassUnder(context, "Storage", Buffer, RubyIOBuffer::new).
+                defineMethods(context, Storage.class);
+    }
+
+    public static RubyClass createIOBufferSliceClass(ThreadContext context, RubyClass Buffer) {
+        RubyClass Slice = Buffer.defineClassUnder(context, "Slice", Buffer, RubyIOBuffer::newSlice).
+                defineMethods(context, Slice.class);
+
+        // Slices are views of a parent, so the storage factories make no sense on Slice.
+        RubyClass singleton = Slice.singletonClass(context);
+        singleton.undefMethods(context, "for", "string", "map");
+
+        return Slice;
     }
 
     // The page size to assume where the operating system's can't be read: jffi's native library isn't available,
@@ -58,14 +74,21 @@ public class RubyIOBuffer extends RubyObject {
 
     /**
      * The IO::Buffer interface version. Version 3 made reads and writes take (offset, length) and do one IO operation
-     * per call.
+     * per call. Version 4 split buffers into IO::Buffer::Storage and IO::Buffer::Slice.
      */
     @JRubyConstant
-    public static final int VERSION = 3;
+    public static final int VERSION = 4;
 
     /** The operating system page size. Used for efficient page-aligned memory allocations. */
     @JRubyConstant
     public static final int PAGE_SIZE = pageSize();
+
+    /**
+     * The alignment required for file mapping offsets. CRuby uses the allocation granularity on Windows; JRuby maps
+     * through FileChannel, which does not need it, so it uses the page size everywhere.
+     */
+    @JRubyConstant
+    public static final int MAP_ALIGNMENT = PAGE_SIZE;
 
     /**
      * The default buffer size, typically a (small) multiple of the PAGE_SIZE. Can be explicitly specified by setting
@@ -73,6 +96,7 @@ public class RubyIOBuffer extends RubyObject {
      */
     @JRubyConstant
     public static final int DEFAULT_SIZE = defaultSize(System.getenv("RUBY_IO_BUFFER_DEFAULT_SIZE"), PAGE_SIZE);
+
     @JRubyConstant
     public static final int EXTERNAL = 1;
     @JRubyConstant
@@ -81,8 +105,6 @@ public class RubyIOBuffer extends RubyObject {
     public static final int MAPPED = 4;
     @JRubyConstant
     public static final int SHARED = 8;
-    @JRubyConstant
-    public static final int LOCKED = 32;
     @JRubyConstant
     public static final int PRIVATE = 64;
     @JRubyConstant
@@ -96,27 +118,52 @@ public class RubyIOBuffer extends RubyObject {
     @JRubyConstant
     public static final int NETWORK_ENDIAN = BIG_ENDIAN;
 
-    public static RubyIOBuffer newBuffer(ThreadContext context, ByteBuffer base, int size, int flags) {
-        if (base == null) return newBuffer(context.runtime, size, flags);
+    // The buffer is backed by a file. Shown by inspect, not a public flag.
+    private static final int FILE = 256;
 
-        return new RubyIOBuffer(context.runtime, context.runtime.getIOBuffer(), base, size, flags);
+    // Marks an IO::Buffer::Slice. Never accepted or returned as a public flag.
+    private static final int SLICE = 1 << 9;
+
+    private static final int FLAGS_MASK = EXTERNAL | INTERNAL | MAPPED | SHARED | PRIVATE | READONLY;
+    private static final int ALLOCATION_FLAGS = INTERNAL | MAPPED;
+    private static final int MAPPING_FLAGS = SHARED | PRIVATE;
+
+    private static final int HEXDUMP_DEFAULT_WIDTH = 16;
+    private static final int HEXDUMP_MAXIMUM_WIDTH = 1024;
+    private static final int INSPECT_HEXDUMP_MAXIMUM_SIZE = 256;
+    private static final int INSPECT_HEXDUMP_WIDTH = 16;
+
+    // tryGetBytes's result for a view whose range no longer fits in its source.
+    private static final ByteBuffer INVALID = ByteBuffer.allocate(0);
+
+    @CRuby(value = "rb_io_buffer_new", file = "io_buffer.c")
+    public static RubyIOBuffer newBuffer(ThreadContext context, ByteBuffer base, int size, int flags) {
+        return newBuffer(context.runtime, base, size, flags);
     }
 
     public static RubyIOBuffer newBuffer(Ruby runtime, ByteBuffer base, int size, int flags) {
-        if (base == null) return newBuffer(runtime, size, flags);
+        RubyIOBuffer buffer = new RubyIOBuffer(runtime, runtime.getIOBufferStorage());
 
-        return new RubyIOBuffer(runtime, runtime.getIOBuffer(), base, size, flags);
+        buffer.initializeStorage(runtime, base, size, flags, null);
+
+        return buffer;
     }
 
     public static RubyIOBuffer newBuffer(Ruby runtime, int size, int flags) {
-        return new RubyIOBuffer(runtime, runtime.getIOBuffer(), newBufferBase(runtime, size, flags), size, flags);
+        return newBuffer(runtime, null, size, flags);
     }
 
-    public static RubyIOBuffer newBuffer(ThreadContext context, RubyString string, int flags) {
-        ByteList bytes = string.getByteList();
-        int size = bytes.realSize();
+    /**
+     * A buffer with a lock count of one, for wrapping borrowed memory for a short time. Pair it with
+     * {@link #freeLocked(ThreadContext)}.
+     */
+    @CRuby(value = "rb_io_buffer_new_locked", file = "io_buffer.c")
+    public static RubyIOBuffer newBufferLocked(ThreadContext context, ByteBuffer base, int size, int flags) {
+        RubyIOBuffer buffer = newBuffer(context, base, size, flags);
 
-        return newBuffer(context, ByteBuffer.wrap(bytes.unsafeBytes(), bytes.begin(), size), size, flags);
+        buffer.lock(context);
+
+        return buffer;
     }
 
     public RubyIOBuffer(Ruby runtime, RubyClass metaClass) {
@@ -128,59 +175,95 @@ public class RubyIOBuffer extends RubyObject {
 
         this.base = base;
         this.size = size;
-        this.flags = flags;
+        this.flags = flags & ~SLICE;
     }
 
+    private static RubyIOBuffer newSlice(Ruby runtime, RubyClass metaClass) {
+        RubyIOBuffer slice = new RubyIOBuffer(runtime, metaClass);
+        slice.flags = SLICE;
+        return slice;
+    }
+
+    @CRuby(value = "io_buffer_s_new", file = "io_buffer.c")
+    @JRubyMethod(name = "new", meta = true, rest = true, keywords = true)
+    public static IRubyObject rbNew(ThreadContext context, IRubyObject self, IRubyObject[] args, Block block) {
+        RubyClass klass = (RubyClass) self;
+        if (klass == context.runtime.getIOBuffer()) klass = context.runtime.getIOBufferStorage();
+
+        return klass.newInstance(context, args, block);
+    }
+
+    @CRuby(value = "io_buffer_storage_class", file = "io_buffer.c")
+    private static RubyClass storageClass(ThreadContext context, IRubyObject self) {
+        RubyClass klass = (RubyClass) self;
+        RubyClass Storage = context.runtime.getIOBufferStorage();
+
+        if (klass == context.runtime.getIOBuffer()) return Storage;
+        if (klass.isKindOfModule(Storage)) return klass;
+
+        throw typeError(context, "Storage factory requires IO::Buffer::Storage!");
+    }
+
+    @CRuby(value = "io_buffer_for_make_instance", file = "io_buffer.c")
+    private static RubyIOBuffer forMakeInstance(ThreadContext context, RubyClass klass, RubyString string, int flags) {
+        RubyIOBuffer instance = new RubyIOBuffer(context.runtime, klass);
+
+        flags |= EXTERNAL;
+
+        if (string.isFrozen()) flags |= READONLY;
+
+        if ((flags & READONLY) == 0) string.modifyAndClearCodeRange();
+
+        // The whole String, starting at offset zero.
+        instance.initializeStorage(context.runtime, null, string.size(), flags, string);
+
+        return instance;
+    }
+
+    @CRuby(value = "rb_io_buffer_type_for", file = "io_buffer.c")
     @JRubyMethod(name = "for", meta = true)
     public static IRubyObject rbFor(ThreadContext context, IRubyObject self, IRubyObject _string, Block block) {
+        RubyClass klass = storageClass(context, self);
         RubyString string = _string.convertToString();
-        int flags = string.isFrozen() ? READONLY : 0;
 
-        // If the string is frozen, both code paths are okay.
-        // If the string is not frozen, if a block is not given, it must be frozen.
         if (!block.isGiven()) {
-            // This internally returns the source string if it's already frozen.
-            string = string.newFrozen();
-            flags = READONLY;
-        } else {
-            if ((flags & READONLY) != READONLY) {
-                string.modify();
-            }
+            // A frozen snapshot, so later changes to the string don't show through the buffer.
+            return forMakeInstance(context, klass, string.newFrozen(), READONLY);
         }
 
-        // The buffer shares the string's bytes, so it is external and keeps the string as its source.
-        RubyIOBuffer buffer = newBuffer(context, string, flags | EXTERNAL);
-        buffer.source = string;
-
-        if (block.isGiven()) {
-            return block.yieldSpecific(context, buffer);
-        }
-
-        return buffer;
+        return forYieldInstance(context, klass, string, block);
     }
 
+    @CRuby(value = "io_buffer_for_yield_instance", file = "io_buffer.c")
+    private static IRubyObject forYieldInstance(ThreadContext context, RubyClass klass, RubyString string, Block block) {
+        RubyIOBuffer instance = null;
+
+        try {
+            instance = forMakeInstance(context, klass, string, 0);
+
+            return block.yieldSpecific(context, instance);
+        } finally {
+            if (instance != null) instance.free(context);
+        }
+    }
+
+    @CRuby(value = "rb_io_buffer_type_string", file = "io_buffer.c")
     @JRubyMethod(meta = true)
     public static IRubyObject string(ThreadContext context, IRubyObject self, IRubyObject _length, Block block) {
+        RubyClass klass = storageClass(context, self);
         int size = toInt(context, _length);
         if (size < 0) throw argumentError(context, "negative string size (or size too big)");
+
         RubyString string = newString(context, new byte[size]);
-        ByteList bytes = string.getByteList();
-        ByteBuffer wrap = ByteBuffer.wrap(bytes.unsafeBytes(), bytes.begin(), size);
 
-        RubyIOBuffer buffer = newBuffer(context, wrap, size, 0);
-
-        block.yieldSpecific(context, buffer);
+        forYieldInstance(context, klass, string, block);
 
         return string;
     }
 
     @JRubyMethod(name = "map", meta = true)
     public static IRubyObject map(ThreadContext context, IRubyObject self, IRubyObject _file) {
-        RubyFile file = checkFile(context, _file);
-
-        int size = getSizeFromFile(context, file);
-
-        return map(context, file, size, 0, 0);
+        return map(context, self, new IRubyObject[] { _file });
     }
 
     private static RubyFile checkFile(ThreadContext context, IRubyObject _file) {
@@ -193,170 +276,218 @@ public class RubyIOBuffer extends RubyObject {
 
     @JRubyMethod(name = "map", meta = true)
     public static IRubyObject map(ThreadContext context, IRubyObject self, IRubyObject _file, IRubyObject _size) {
-        RubyFile file = checkFile(context, _file);
-
-        int size = getSizeForMap(context, file, _size);
-
-        return map(context, file, size, 0, 0);
+        return map(context, self, new IRubyObject[] { _file, _size });
     }
 
     @JRubyMethod(name = "map", meta = true)
     public static IRubyObject map(ThreadContext context, IRubyObject self, IRubyObject _file, IRubyObject _size, IRubyObject _offset) {
-        RubyFile file = checkFile(context, _file);
-
-        int size = getSizeForMap(context, file, _size);
-
-        // This is the file offset, not the buffer offset:
-        int offset = toInt(context, _offset);
-
-        return map(context, file, size, offset, 0);
+        return map(context, self, new IRubyObject[] { _file, _size, _offset });
     }
 
-    private static int getSizeForMap(ThreadContext context, RubyFile file, IRubyObject _size) {
-        int size;
-        if (!_size.isNil()) {
-            size = extractSize(context, _size);
-        } else {
-            size = getSizeFromFile(context, file);
-        }
-        return size;
-    }
-
-    private static int getSizeFromFile(ThreadContext context, RubyFile _file) {
-        long file_size = _file.getSize(context);
-        if (file_size < 0) throw argumentError(context, "Invalid negative file size!");
-
-        // Here, we assume that file_size is positive:
-        if (file_size > Integer.MAX_VALUE) throw argumentError(context, "File larger than address space!");
-
-        // This conversion should be safe:
-        return (int) file_size;
-    }
-
-    @JRubyMethod(name = "map", required = 1, optional = 3, meta = true)
+    @CRuby(value = "io_buffer_map", file = "io_buffer.c")
+    @JRubyMethod(name = "map", required = 1, optional = 3, meta = true, checkArity = false)
     public static IRubyObject map(ThreadContext context, IRubyObject self, IRubyObject[] args) {
+        RubyClass klass = storageClass(context, self);
+        int argc = Arity.checkArgumentCount(context, args, 1, 4);
         ioBufferExperimental(context);
 
-        switch (args.length) {
-            case 1:
-                return map(context, self, args[0]);
-            case 2:
-                return map(context, self, args[0], args[1]);
-            case 3:
-                return map(context, self, args[0], args[1], args[2]);
-            case 4:
-                return map(context, self, args[0], args[1], args[2], args[3]);
+        RubyFile file = checkFile(context, args[0]);
+        long fileSize = file.getSize(context);
+
+        if (fileSize <= 0) throw argumentError(context, "Invalid negative or zero file size!");
+        if (fileSize > Integer.MAX_VALUE) throw argumentError(context, "File larger than address space!");
+
+        int size = (int) fileSize;
+        if (argc >= 2 && !args[1].isNil()) {
+            size = extractSize(context, args[1]);
+            if (size == 0) throw argumentError(context, "Size can't be zero!");
+            if (size > fileSize) {
+                throw argumentError(context, "Size (" + size + ") can't be larger than file size (" + fileSize + ")");
+            }
         }
-        return context.nil;
-    }
-
-    public static IRubyObject map(ThreadContext context, IRubyObject self, IRubyObject _file, IRubyObject _size, IRubyObject _offset, IRubyObject _flags) {
-        RubyFile file = checkFile(context, _file);
-
-        int size = getSizeForMap(context, file, _size);
 
         // This is the file offset, not the buffer offset:
-        int offset = toInt(context, _offset);
+        long offset = 0;
+        if (argc >= 3) {
+            offset = toLong(context, args[2]);
+            if (offset < 0) throw argumentError(context, "Offset (" + offset + ") can't be negative!");
+            if (offset >= fileSize) {
+                throw argumentError(context, "Offset (" + offset + ") can't be larger than file size (" + fileSize + ")");
+            }
 
-        int flags = toInt(context, _flags);
+            if (args[1].isNil()) {
+                // Decrease size if it's set from the actual file size:
+                size = (int) (fileSize - offset);
+            } else if (fileSize - offset < size) {
+                long maximumOffset = (fileSize - size) / MAP_ALIGNMENT * MAP_ALIGNMENT;
+                throw argumentError(context, "Offset (" + offset + ") can't be larger than " + maximumOffset +
+                        " for requested size (" + size + ")");
+            }
+        }
 
-        return map(context, file, size, offset, flags);
+        int flags = 0;
+        if (argc >= 4) flags = extractFlags(context, args[3]);
+
+        return storageMap(context, klass, file, size, offset, flagsForMap(context, flags));
     }
 
-    private static RubyIOBuffer map(ThreadContext context, RubyFile file, int size, int offset, int flags) {
-        RubyIOBuffer buffer = new RubyIOBuffer(context.runtime, context.runtime.getIOBuffer());
+    @CRuby(value = "io_buffer_flags_for_map", file = "io_buffer.c")
+    private static int flagsForMap(ThreadContext context, int flags) {
+        if ((flags & INTERNAL) != 0) {
+            throw argumentError(context, "IO::Buffer::INTERNAL can't be used with IO::Buffer.map!");
+        }
 
-        ChannelFD descriptor = file.getOpenFileChecked().fd();
+        if ((flags & EXTERNAL) != 0) {
+            throw argumentError(context, "IO::Buffer::EXTERNAL can't be used with IO::Buffer.map!");
+        }
 
-        mapFile(context, buffer, descriptor, size, offset, flags);
+        if ((flags & MAPPING_FLAGS) == MAPPING_FLAGS) {
+            throw argumentError(context, "Flags can't include both IO::Buffer::SHARED and IO::Buffer::PRIVATE!");
+        }
+
+        return flags;
+    }
+
+    @CRuby(value = "io_buffer_storage_map", file = "io_buffer.c")
+    private static RubyIOBuffer storageMap(ThreadContext context, RubyClass klass, RubyFile file, int size, long offset, int flags) {
+        if (offset % MAP_ALIGNMENT != 0) {
+            throw argumentError(context, "Offset (" + offset + ") must be a multiple of IO::Buffer::MAP_ALIGNMENT (" +
+                    MAP_ALIGNMENT + ")!");
+        }
+
+        RubyIOBuffer buffer = new RubyIOBuffer(context.runtime, klass);
+
+        buffer.mapFile(context, file.getOpenFileChecked().fd(), size, offset, flags);
 
         return buffer;
     }
 
-    private static void mapFile(ThreadContext context, RubyIOBuffer buffer, ChannelFD descriptor, int size, int offset, int flags) {
+    @CRuby(value = "io_buffer_storage_map_file", file = "io_buffer.c")
+    private void mapFile(ThreadContext context, ChannelFD descriptor, int size, long offset, int flags) {
         FileChannel.MapMode protect = FileChannel.MapMode.READ_ONLY;
-        int access = 0;
 
-        if ((flags & READONLY) == READONLY) {
-            buffer.flags |= READONLY;
+        if ((flags & READONLY) != 0) {
+            this.flags |= READONLY;
         } else {
             protect = FileChannel.MapMode.READ_WRITE;
         }
 
-        if ((flags & PRIVATE) == PRIVATE) {
-            buffer.flags |= PRIVATE;
+        if ((flags & PRIVATE) != 0) {
+            this.flags |= PRIVATE;
             protect = FileChannel.MapMode.PRIVATE;
         } else {
             // This buffer refers to external buffer.
-            buffer.flags |= EXTERNAL;
-            buffer.flags |= SHARED;
+            this.flags |= EXTERNAL | SHARED;
         }
 
         if (descriptor.chFile == null) throw typeError(context, "Cannot map non-file resource: " + descriptor.ch);
 
-        ByteBuffer base;
-
         try {
-            base = descriptor.chFile.map(protect, offset, size);
+            this.base = descriptor.chFile.map(protect, offset, size);
         } catch (IOException ioe) {
             throw Helpers.newIOErrorFromException(context.runtime, ioe);
         }
 
-        buffer.base = base;
-        buffer.size = size;
-
-        buffer.flags |= MAPPED;
+        this.size = size;
+        this.flags |= MAPPED | FILE;
     }
 
-    public static IRubyObject map(ThreadContext context, IRubyObject self, RubyFile _file, int _size, int _offset, int _flags) {
-        return context.nil;
+    @CRuby(value = "io_buffer_flags_for_new", file = "io_buffer.c")
+    private static int flagsForNew(ThreadContext context, int flags, int size) {
+        // A null buffer has no allocation and therefore no allocation flags:
+        if (size == 0) return 0;
+
+        if ((flags & ALLOCATION_FLAGS) == 0) {
+            // Mapping properties imply a mapped allocation, otherwise infer one from the size:
+            flags |= (flags & MAPPING_FLAGS) != 0 ? MAPPED : flagsForSize(size);
+        }
+
+        int allocation = flags & ALLOCATION_FLAGS;
+
+        if (allocation == ALLOCATION_FLAGS) {
+            throw argumentError(context, "Flags can't include both IO::Buffer::INTERNAL and IO::Buffer::MAPPED!");
+        }
+
+        if ((flags & EXTERNAL) != 0) {
+            throw argumentError(context, "IO::Buffer::EXTERNAL can't be used with IO::Buffer.new!");
+        }
+
+        if ((flags & MAPPING_FLAGS) != 0 && allocation != MAPPED) {
+            throw argumentError(context, "IO::Buffer::SHARED and IO::Buffer::PRIVATE require IO::Buffer::MAPPED!");
+        }
+
+        if ((flags & MAPPING_FLAGS) == MAPPING_FLAGS) {
+            throw argumentError(context, "Flags can't include both IO::Buffer::SHARED and IO::Buffer::PRIVATE!");
+        }
+
+        return flags;
     }
 
-    @JRubyMethod(name = "initialize")
-    public IRubyObject initialize(ThreadContext context) {
-        return initialize(context, DEFAULT_SIZE);
+    @CRuby(value = "io_buffer_extract_flags", file = "io_buffer.c")
+    private static int extractFlags(ThreadContext context, IRubyObject argument) {
+        if (RubyNumeric.negativeInt(context, argument)) throw argumentError(context, "Flags can't be negative!");
+
+        // Unknown flags are ignored, so any future flag exposed this way must be safe to ignore.
+        return toInt(context, argument) & FLAGS_MASK;
     }
 
-    @JRubyMethod(name = "initialize")
-    public IRubyObject initialize(ThreadContext context, IRubyObject size) {
-        return initialize(context, toInt(context, size));
+    @CRuby(value = "rb_io_buffer_initialize", file = "io_buffer.c")
+    private void initialize(ThreadContext context, int size, int flags) {
+        checkFrozen();
+        ioBufferExperimental(context);
+
+        flags = flagsForNew(context, flags, size);
+
+        synchronized (this) {
+            if (lockCount != 0) throw context.runtime.newBufferLockedError("Cannot initialize locked buffer!");
+
+            releaseStorage();
+            initializeStorage(context.runtime, null, size, flags, null);
+        }
     }
 
-    @JRubyMethod(name = "initialize")
-    public IRubyObject initialize(ThreadContext context, IRubyObject _size, IRubyObject flags) {
-        int size = toInt(context, _size);
-
-        initialize(context, new byte[size], size, toInt(context, flags), context.nil);
-
-        return context.nil;
-    }
-
-    public IRubyObject initialize(ThreadContext context, int size) {
-        initialize(context, new byte[size], size, flagsForSize(size), context.nil);
-
-        return context.nil;
-    }
-
-    // MRI: io_buffer_initialize
     public void initialize(ThreadContext context, byte[] baseBytes, int size, int flags, IRubyObject source) {
         ioBufferExperimental(context);
 
-        ByteBuffer base = null;
+        // An empty array leaves the buffer null, like CRuby.
+        ByteBuffer base = baseBytes != null && size != 0 ? ByteBuffer.wrap(baseBytes) : null;
 
-        if (baseBytes != null && size != 0) {
-            // If we are provided a non-empty array, we use it. An empty one leaves the buffer null, like CRuby.
-            base = ByteBuffer.wrap(baseBytes);
-        } else if (size != 0) {
-            base = newBufferBase(context.runtime, size, flags);
-        } else {
+        initializeStorage(context.runtime, base, size, flags, source.isNil() ? null : source);
+    }
+
+    /**
+     * Set up this storage. With a source (a String), base is ignored and the buffer starts at offset zero of the
+     * source. Without one, base is the memory to use, or null to allocate size bytes according to flags.
+     */
+    @CRuby(value = "io_buffer_storage_initialize", file = "io_buffer.c")
+    private void initializeStorage(Ruby runtime, ByteBuffer base, int size, int flags, IRubyObject source) {
+        if (source != null) {
+            base = null;
+        } else if (base == null) {
             // Otherwise we don't do anything.
-            return;
+            if (size == 0) return;
+
+            base = newBufferBase(runtime, size, flags);
         }
 
         this.base = base;
+        this.offset = 0;
         this.size = size;
-        this.flags = flags;
-        this.source = source.isNil() ? null : source;
+        // Public flags cannot change the payload's representation.
+        this.flags = flags & ~SLICE;
+        this.lockCount = 0;
+        this.source = source;
+    }
+
+    // The JVM frees the memory once nothing refers to it.
+    @CRuby(value = "io_buffer_storage_release", file = "io_buffer.c")
+    private void releaseStorage() {
+        base = null;
+        offset = 0;
+        size = 0;
+        flags = 0;
+        lockCount = 0;
+        source = null;
     }
 
     static boolean warned = false;
@@ -370,20 +501,14 @@ public class RubyIOBuffer extends RubyObject {
     }
 
     private static ByteBuffer newBufferBase(Ruby runtime, int size, int flags) {
-        ByteBuffer base;
+        if ((flags & INTERNAL) != 0) return ByteBuffer.allocate(size);
 
-        // If we are provided a non-zero size, we allocate it:
-        if ((flags & INTERNAL) == INTERNAL) {
-            base = ByteBuffer.allocate(size);
-        } else if ((flags & MAPPED) == MAPPED) {
-            // no support for SHARED, PRIVATE yet
-            base = ByteBuffer.allocateDirect(size);
-        } else {
-            throw runtime.newBufferAllocationError("Could not allocate buffer!");
-        }
+        // SHARED and PRIVATE anonymous mappings have no JVM equivalent; both are plain direct memory.
+        if ((flags & MAPPED) != 0) return ByteBuffer.allocateDirect(size);
 
-        return base;
+        throw runtime.newBufferAllocationError("Could not allocate buffer!");
     }
+
 
     /**
      * The operating system's page size, as jffi reads it: sysconf(_SC_PAGESIZE) on Unix-like systems, and
@@ -432,142 +557,209 @@ public class RubyIOBuffer extends RubyObject {
         return INTERNAL;
     }
 
-    @JRubyMethod(name = "initialize_copy")
-    public IRubyObject initialize_copy(ThreadContext context, IRubyObject other) {
-        RubyIOBuffer otherBuffer = (RubyIOBuffer) other;
-        ByteBuffer sourceBase = otherBuffer.getBufferForReading(context);
-        int sourceSize = otherBuffer.size;
-
-        initialize(context, null, sourceSize, flagsForSize(size), context.nil);
-
-        return copy(context, otherBuffer, 0, sourceSize, 0);
-    }
-
+    @CRuby(value = "rb_io_buffer_inspect", file = "io_buffer.c")
     @JRubyMethod(name = "inspect")
     public IRubyObject inspect(ThreadContext context) {
         RubyString result = to_s(context);
 
-        if (validate()) {
-            // Limit the maximum size genearted by inspect.
-            if (size <= 256) {
-                hexdump(context, result, 16, base, size, false);
+        ByteBuffer bytes = tryGetBytes();
+        if (bytes != INVALID && bytes != null) {
+            // Limit the maximum size generated by inspect:
+            int size = Math.min(this.size, INSPECT_HEXDUMP_MAXIMUM_SIZE);
+
+            hexdump(result, INSPECT_HEXDUMP_WIDTH, bytes, size, 0, false);
+
+            if (size < this.size) {
+                result.cat(("\n(and " + (this.size - size) + " more bytes not printed)").getBytes());
             }
         }
 
         return result;
     }
 
-    private boolean validate() {
-        if (source != null) {
-            return validateSlice(source, base, size);
-        }
 
-        return true;
+    private boolean isSlice() {
+        return (flags & SLICE) != 0;
     }
 
-    private boolean validateSlice(IRubyObject source, ByteBuffer base, int size) {
-        ByteBuffer sourceBase = null;
-        int sourceSize = 0;
-
-        if (source instanceof RubyString) {
-            ByteList sourceBytes = ((RubyString) source).getByteList();
-            sourceSize = sourceBytes.getRealSize();
-            sourceBase = ByteBuffer.wrap(sourceBytes.getUnsafeBytes(), sourceBytes.begin(), sourceSize);
-        } else {
-            RubyIOBuffer sourceBuffer = (RubyIOBuffer) source;
-            sourceBase = sourceBuffer.base;
-            sourceSize = sourceBuffer.size;
-        }
-
-        // Source is invalid:
-        if (sourceBase == null) return false;
-
-        // Base is out of range:
-        if (base.hasArray() && sourceBase.hasArray() && base.array() != sourceBase.array()) return false;
-
-        int sourceEnd = sourceSize;
-        int end = size;
-
-        // End is out of range:
-        if (end > sourceEnd) return false;
-
-        // It seems okay:
-        return true;
+    // Whether this buffer owns its allocation. Slices, String-backed buffers and borrowed memory don't.
+    @CRuby(value = "io_buffer_owning_p", file = "io_buffer.c")
+    private boolean isOwning() {
+        return !isSlice() && (flags & ALLOCATION_FLAGS) != 0;
     }
 
-    @JRubyMethod(name = "hexdump")
-    public IRubyObject hexdump(ThreadContext context) {
-        ByteBuffer base = this.base;
+    /**
+     * The bytes of this view, from index 0 to size. Follows the source chain, and checks each range against the
+     * current size of its source, so a view survives its source moving and becomes valid again if the source grows
+     * back. Returns {@link #INVALID} if the range does not fit, and null for a valid view with no memory.
+     */
+    @CRuby(value = "io_buffer_try_get_bytes", file = "io_buffer.c")
+    private ByteBuffer tryGetBytes() {
+        // Read once: another thread may resize this buffer while we resolve it.
         int size = this.size;
-        if (validate() && base != null) {
-            RubyString result = RubyString.newStringLight(context.runtime, size * 3 + (size / 16) * 12 + 1);
+        RubyIOBuffer buffer = this;
+        long offset = 0;
 
-            hexdump(context, result, 16, base, size, true);
+        while (buffer.source != null) {
+            long relativeOffset = buffer.offset;
 
-            return result;
-        }
+            if (buffer.source instanceof RubyString string) {
+                // A String-backed buffer is rooted in its String.
+                ByteList bytes = string.getByteList();
+                int sourceSize = bytes.realSize();
 
-        return context.nil;
-    }
+                int length = buffer == this ? size : buffer.size;
+                if (relativeOffset > sourceSize || length > sourceSize - relativeOffset) return INVALID;
 
-    private static RubyString hexdump(ThreadContext context, RubyString string, int width, ByteBuffer base, int size, boolean first) {
-        byte[] text = new byte[width+1];
-        text[width] = '\0';
+                offset += relativeOffset;
 
-        for (int offset = 0; offset < size; offset += width) {
-            Arrays.fill(text, (byte) 0);
-            if (first) {
-                string.cat("0x".getBytes());
-                String hex = String.format("0x%08x ", offset);
-                string.cat(hex.getBytes());
-                first = false;
-            } else {
-                string.cat(String.format("\n0x%08x ", offset).getBytes());
+                return ByteBuffer.wrap(bytes.unsafeBytes()).slice(bytes.begin() + (int) offset, size);
             }
 
+            RubyIOBuffer sourceBuffer = (RubyIOBuffer) buffer.source;
+            int sourceSize = sourceBuffer.size;
+
+            int length = buffer == this ? size : buffer.size;
+            if (relativeOffset > sourceSize || length > sourceSize - relativeOffset) return INVALID;
+
+            offset += relativeOffset;
+            buffer = sourceBuffer;
+        }
+
+        // A slice with no source can only be an uninitialized object.
+        if (buffer.isSlice()) return INVALID;
+
+        ByteBuffer base = buffer.base;
+        if (base == null) return offset == 0 && size == 0 ? null : INVALID;
+
+        // Another thread may be resizing or freeing the storage, so check against the memory itself too.
+        if (offset + size > base.capacity()) return INVALID;
+
+        // Plain storage is the common case: hand out its memory as it is.
+        if (buffer == this && base.capacity() == size) return base;
+
+        return base.slice((int) offset, size);
+    }
+
+    @CRuby(value = "io_buffer_validate", file = "io_buffer.c")
+    private boolean validate() {
+        return tryGetBytes() != INVALID;
+    }
+
+    @CRuby(value = "io_buffer_extract_amount", file = "io_buffer.c")
+    private static int extractAmount(ThreadContext context, IRubyObject _amount) {
+        if (RubyNumeric.negativeInt(context, _amount)) throw argumentError(context, "Amount can't be negative!");
+
+        return toInt(context, _amount);
+    }
+
+    private static RubyIOBuffer castToBuffer(ThreadContext context, IRubyObject object) {
+        if (!(object instanceof RubyIOBuffer buffer)) throw typeError(context, object, context.runtime.getIOBuffer());
+
+        return buffer;
+    }
+
+    @CRuby(value = "rb_io_buffer_hexdump", file = "io_buffer.c")
+    @JRubyMethod(name = "hexdump", optional = 3, checkArity = false)
+    public IRubyObject hexdump(ThreadContext context, IRubyObject[] args) {
+        int argc = Arity.checkArgumentCount(context, args, 0, 3);
+
+        int offset = argc >= 1 ? extractOptionalOffset(context, args[0]) : 0;
+        int length = argc >= 2 ? extractLength(context, args[1], offset) : defaultLength(context, offset);
+        int width = argc >= 3 ? extractWidth(context, args[2], 1) : HEXDUMP_DEFAULT_WIDTH;
+
+        // This may raise an exception if the offset/length is invalid:
+        validateRange(context, offset, length);
+
+        ByteBuffer bytes = tryGetBytes();
+        if (bytes == INVALID || bytes == null) return context.nil;
+
+        return hexdump(newString(context, ""), width, bytes, offset + length, offset, true);
+    }
+
+    @CRuby(value = "io_buffer_extract_width", file = "io_buffer.c")
+    private static int extractWidth(ThreadContext context, IRubyObject argument, int minimum) {
+        if (RubyNumeric.negativeInt(context, argument)) throw argumentError(context, "Width can't be negative!");
+
+        long width = toLong(context, argument);
+        if (width < minimum) throw argumentError(context, "Width must be at least " + minimum + "!");
+        if (width > HEXDUMP_MAXIMUM_WIDTH) {
+            throw argumentError(context, "Width must be at most " + HEXDUMP_MAXIMUM_WIDTH + "!");
+        }
+
+        return (int) width;
+    }
+
+    // Append a hexdump of bytes offset to length, width bytes per line. Each line after the first starts with a newline.
+    @CRuby(value = "io_buffer_hexdump", file = "io_buffer.c")
+    private static RubyString hexdump(RubyString string, int width, ByteBuffer base, int length, int offset, boolean first) {
+        byte[] text = new byte[width];
+
+        for (; offset < length; offset += width) {
+            string.cat(String.format(first ? "0x%08x " : "\n0x%08x ", offset).getBytes());
+            first = false;
+
+            int textLength = 0;
             for (int i = 0; i < width; i += 1) {
-                if (offset+i < size) {
-                    int value = Byte.toUnsignedInt(base.get(offset+i));
+                if (offset + i < length) {
+                    int value = Byte.toUnsignedInt(base.get(offset + i));
 
-                    if (value < 127 && value >= 32) {
-                        text[i] = (byte)value;
-                    }
-                    else {
-                        text[i] = '.';
-                    }
+                    text[textLength++] = value >= 32 && value < 127 ? (byte) value : (byte) '.';
 
-                    string.cat(String.format("%02x", value).getBytes());
-                }
-                else {
+                    string.cat(String.format(" %02x", value).getBytes());
+                } else {
                     string.cat("   ".getBytes());
                 }
             }
 
             string.cat(' ');
-            string.cat(text);
+            string.cat(text, 0, textLength);
         }
 
         return string;
     }
 
+
+    @CRuby(value = "rb_io_buffer_to_s", file = "io_buffer.c")
     @JRubyMethod(name = "to_s")
     public RubyString to_s(ThreadContext context) {
         RubyString result = newString(context, "#<");
 
         result.append(getMetaClass().name(context));
-        result.cat(String.format(" %d+%d", System.identityHashCode(base), size).getBytes());
 
-        if (base == null) result.cat(" NULL".getBytes());
-        if (isExternal()) result.cat(" EXTERNAL".getBytes());
-        if (isInternal()) result.cat(" INTERNAL".getBytes());
-        if (isMapped()) result.cat(" MAPPED".getBytes());
-        if (isShared()) result.cat(" SHARED".getBytes());
+        // Resolve the current memory (following slice indirection) for display:
+        ByteBuffer bytes = tryGetBytes();
+        if (bytes == INVALID) bytes = null;
+
+        result.cat(String.format(" %d+%d", bytes == null ? 0 : address(bytes), size).getBytes());
+
+        if (bytes == null) result.cat(" NULL".getBytes());
+        if ((flags & EXTERNAL) != 0) result.cat(" EXTERNAL".getBytes());
+        if ((flags & INTERNAL) != 0) result.cat(" INTERNAL".getBytes());
+        if ((flags & MAPPED) != 0) result.cat(" MAPPED".getBytes());
+        if ((flags & FILE) != 0) result.cat(" FILE".getBytes());
+        if ((flags & SHARED) != 0) result.cat(" SHARED".getBytes());
         if (isLocked()) result.cat(" LOCKED".getBytes());
+        if ((flags & PRIVATE) != 0) result.cat(" PRIVATE".getBytes());
         if (isReadonly()) result.cat(" READONLY".getBytes());
         if (source != null) result.cat(" SLICE".getBytes());
         if (!validate()) result.cat(" INVALID".getBytes());
 
         return result.cat(">".getBytes());
+    }
+
+    // Stands in for CRuby's pointer: the same memory at the same offset shows the same number.
+    private long address(ByteBuffer bytes) {
+        if (bytes.hasArray()) return System.identityHashCode(bytes.array()) + (long) bytes.arrayOffset();
+
+        long offset = 0;
+        RubyIOBuffer buffer = this;
+        while (buffer.source instanceof RubyIOBuffer sourceBuffer) {
+            offset += buffer.offset;
+            buffer = sourceBuffer;
+        }
+
+        return System.identityHashCode(buffer.base) + offset;
     }
 
     @JRubyMethod(name = "size")
@@ -580,33 +772,33 @@ public class RubyIOBuffer extends RubyObject {
         return asBoolean(context, validate());
     }
 
-    @JRubyMethod(name = "transfer")
+    @CRuby(value = "rb_io_buffer_transfer", file = "io_buffer.c")
     public IRubyObject transfer(ThreadContext context) {
-        if (isLocked()) {
-            throw context.runtime.newBufferLockedError("Cannot transfer ownership of locked buffer!");
-        }
+        checkStorage(context);
 
         RubyIOBuffer instance = new RubyIOBuffer(context.runtime, getMetaClass());
 
-        instance.base = base;
-        instance.size = size;
-        instance.flags = flags;
-        instance.source = source;
+        synchronized (this) {
+            if (lockCount != 0) throw context.runtime.newBufferLockedError("Cannot transfer ownership of locked buffer!");
 
-        zero(context);
+            instance.base = base;
+            instance.offset = offset;
+            instance.size = size;
+            instance.flags = flags;
+            instance.source = source;
+
+            releaseStorage();
+        }
 
         return instance;
     }
 
-    private void zero(ThreadContext context) {
-        base = null;
-        size = 0;
-        source = null;
-    }
-
+    @CRuby(value = "rb_io_buffer_null_p", file = "io_buffer.c")
     @JRubyMethod(name = "null?")
     public IRubyObject null_p(ThreadContext context) {
-        return asBoolean(context, base == null);
+        ByteBuffer bytes = tryGetBytes();
+
+        return asBoolean(context, bytes == null || bytes == INVALID);
     }
 
     @JRubyMethod(name = "empty?")
@@ -614,50 +806,22 @@ public class RubyIOBuffer extends RubyObject {
         return asBoolean(context, size == 0);
     }
 
-    @JRubyMethod(name = "external?")
-    public IRubyObject external_p(ThreadContext context) {
-        return asBoolean(context, isExternal());
-    }
-
-    private boolean isExternal() {
-        return (flags & EXTERNAL) == EXTERNAL;
-    }
-
-    @JRubyMethod(name = "internal?")
-    public IRubyObject internal_p(ThreadContext context) {
-        return asBoolean(context, isInternal());
-    }
-
-    private boolean isInternal() {
-        return (flags & INTERNAL) == INTERNAL;
-    }
-
-    @JRubyMethod(name = "mapped?")
-    public IRubyObject mapped_p(ThreadContext context) {
-        return asBoolean(context, isMapped());
-    }
-
-    private boolean isMapped() {
-        return (flags & MAPPED) == MAPPED;
-    }
-
-    @JRubyMethod(name = "shared?")
-    public IRubyObject shared_p(ThreadContext context) {
-        // no support for shared yet
-        return asBoolean(context, false);
-    }
-
-    private boolean isShared() {
-        return (flags & SHARED) == SHARED;
-    }
-
     @JRubyMethod(name = "locked?")
     public IRubyObject locked_p(ThreadContext context) {
         return asBoolean(context, isLocked());
     }
 
+    @CRuby(value = "io_buffer_locked", file = "io_buffer.c")
     private boolean isLocked() {
-        return (flags & LOCKED) == LOCKED;
+        RubyIOBuffer buffer = this;
+
+        while (buffer.isSlice()) {
+            if (buffer.source == null) return false;
+
+            buffer = (RubyIOBuffer) buffer.source;
+        }
+
+        return buffer.lockCount > 0;
     }
 
     @JRubyMethod(name = "readonly?")
@@ -665,54 +829,87 @@ public class RubyIOBuffer extends RubyObject {
         return asBoolean(context, isReadonly());
     }
 
+    // Read-only here, or through a frozen or read-only source.
+    @CRuby(value = "io_buffer_readonly_p", file = "io_buffer.c")
     private boolean isReadonly() {
-        return (flags & READONLY) == READONLY;
+        RubyIOBuffer buffer = this;
+
+        while (true) {
+            if ((buffer.flags & READONLY) != 0) return true;
+
+            IRubyObject source = buffer.source;
+            if (source == null) return false;
+            if (source.isFrozen()) return true;
+            if (source instanceof RubyString) return false;
+
+            buffer = (RubyIOBuffer) source;
+        }
     }
 
+    @CRuby(value = "rb_io_buffer_locked", file = "io_buffer.c")
     @JRubyMethod(name = "locked")
     public IRubyObject locked(ThreadContext context, Block block) {
-        checkLocked(context);
+        // Only lock a valid view. In particular, an invalid slice should not lock its source.
+        getBufferForReading(context);
 
-        flags |= LOCKED;
+        lock(context);
 
         try {
             return block.yield(context, this);
         } finally {
-            flags &= ~LOCKED;
+            unlock(context);
         }
     }
 
-    private void checkLocked(ThreadContext context) {
-        if (isLocked()) {
-            throw context.runtime.newBufferLockedError("Buffer already locked!");
+    // Follow the source chain to the storage that holds the allocation's lock count.
+    @CRuby(value = "io_buffer_lock_owner", file = "io_buffer.c")
+    private RubyIOBuffer lockOwner(ThreadContext context) {
+        RubyIOBuffer buffer = this;
+
+        while (buffer.isSlice()) {
+            if (buffer.source == null) throw context.runtime.newBufferInvalidatedError("Uninitialized slice!");
+
+            buffer = (RubyIOBuffer) buffer.source;
         }
+
+        return buffer;
     }
 
+    /**
+     * Take a reference-counted lock on the allocation behind this buffer. Every lock needs exactly one
+     * {@link #unlock(ThreadContext)}.
+     */
+    @CRuby(value = "rb_io_buffer_lock", file = "io_buffer.c")
     public IRubyObject lock(ThreadContext context) {
-        checkLocked(context);
+        RubyIOBuffer owner = lockOwner(context);
 
-        flags |= LOCKED;
+        synchronized (owner) {
+            if (owner.lockCount == Integer.MAX_VALUE) {
+                throw context.runtime.newBufferLockedError("It's locks all the way down!");
+            }
+
+            owner.lockCount++;
+        }
 
         return this;
     }
 
+    @CRuby(value = "rb_io_buffer_unlock", file = "io_buffer.c")
     public IRubyObject unlock(ThreadContext context) {
-        if ((flags & LOCKED) == 0) {
-            throw context.runtime.newBufferLockedError("Buffer not locked!");
-        }
+        RubyIOBuffer owner = lockOwner(context);
 
-        flags &= ~LOCKED;
+        synchronized (owner) {
+            if (owner.lockCount == 0) throw context.runtime.newBufferLockedError("Buffer not locked!");
+
+            owner.lockCount--;
+        }
 
         return this;
     }
 
-    private boolean tryUnlock() {
-        if (isLocked()) {
-            flags &= ~LOCKED;
-            return true;
-        }
-
-        return false;
+    @JRubyMethod(name = "source")
+    public IRubyObject source(ThreadContext context) {
+        return source == null ? context.nil : source;
     }
 
     @JRubyMethod(name = "slice")
@@ -738,75 +935,357 @@ public class RubyIOBuffer extends RubyObject {
     public IRubyObject slice(ThreadContext context, int offset, int length) {
         validateRange(context, offset, length);
 
-        // only a zero-length slice gets past validateRange on a null buffer, and like CRuby it is null and keeps READONLY
-        if (base == null) return new RubyIOBuffer(context.runtime, context.runtime.getIOBuffer(), null, 0, flags & READONLY);
+        RubyIOBuffer slice = newSlice(context.runtime, context.runtime.getIOBufferSlice());
 
-        // gross, but slice(int, int) is 13+
-        base.position(offset);
-        base.limit(offset + length);
-        ByteBuffer slice = base.slice();
-        base.clear();
+        // Keep the immediate parent and an offset into its current view. Each access resolves the bytes again.
+        slice.offset = offset;
+        slice.size = length;
+        slice.source = this;
 
-        return newBuffer(context, slice, length, flags);
+        return slice;
     }
 
-    @CRuby(value = "io_buffer_validate_range", file = "io_buffer.c")
+    // Check that length bytes from offset are inside this valid buffer.
+    @CRuby(value = "io_buffer_validate_range", file = "io_buffer.c", note = "validity and range check")
     private void validateRange(ThreadContext context, int offset, int length) {
-        if ((long) offset + length > size) {
+        checkRange(context, getBufferForReading(context), offset, length);
+    }
+
+    // The range check of validateRange, against memory the caller has just resolved. Its size, not this.size,
+    // is what can be accessed: Ruby code or another thread may have resized the view since.
+    @CRuby(value = "io_buffer_validate_range", file = "io_buffer.c", note = "range check")
+    private static void checkRange(ThreadContext context, ByteBuffer buffer, int offset, int length) {
+        if ((long) offset + length > buffer.capacity()) {
             throw argumentError(context, "Specified offset+length is bigger than the buffer size!");
         }
     }
 
-    // MRI: range checks in io_buffer_memmove
-    private void validateCopyRange(ThreadContext context, int offset, int sourceOffset, int sourceSize, int length) {
-        validateRange(context, offset, length);
+    @CRuby(value = "rb_io_buffer_compare", file = "io_buffer.c")
+    @JRubyMethod(name = "<=>")
+    public IRubyObject op_cmp(ThreadContext context, IRubyObject other) {
+        return asFixnum(context, compare(context, castToBuffer(context, other)));
+    }
+
+    private IRubyObject resize(ThreadContext context, IRubyObject size) {
+        checkFrozen();
+
+        resize(context, extractSize(context, size));
+
+        return this;
+    }
+
+    private int compare(ThreadContext context, RubyIOBuffer other) {
+        ByteBuffer base = getBufferForReading(context);
+        ByteBuffer otherBase = other.getBufferForReading(context);
+
+        if (size != other.size) return size < other.size ? -1 : 1;
+
+        int mismatch = base.mismatch(otherBase);
+        if (mismatch < 0 || mismatch >= size) return 0;
+
+        return Integer.compare(Byte.toUnsignedInt(base.get(mismatch)), Byte.toUnsignedInt(otherBase.get(mismatch)));
+    }
+
+    @CRuby(value = "io_buffer_equal", file = "io_buffer.c")
+    @JRubyMethod(name = "==")
+    public IRubyObject op_equal(ThreadContext context, IRubyObject other) {
+        if (!(other instanceof RubyIOBuffer otherBuffer)) return context.fals;
+
+        return asBoolean(context, compare(context, otherBuffer) == 0);
+    }
+
+    @CRuby(value = "io_buffer_advance", file = "io_buffer.c")
+    @JRubyMethod(name = "advance")
+    public IRubyObject advance(ThreadContext context, IRubyObject _amount) {
+        checkFrozen();
+
+        int amount = extractAmount(context, _amount);
+
+        // Argument conversion may call Ruby code which freezes the receiver.
+        checkFrozen();
+
+        advance(context, amount);
+
+        return this;
+    }
+
+    // Move the start of a buffer that doesn't own its memory forward by amount bytes.
+    @CRuby(value = "rb_io_buffer_advance", file = "io_buffer.c")
+    public void advance(ThreadContext context, int amount) {
+        if (isOwning()) throw context.runtime.newBufferAccessError("Cannot advance an owning buffer!");
+
+        if (!validate()) throw context.runtime.newBufferInvalidatedError("Buffer has been invalidated!");
+
+        if (amount > size) throw argumentError(context, "Advance amount exceeds buffer size!");
+
+        if (source != null) {
+            // Source-backed buffers keep an offset into their immediate source.
+            offset += amount;
+        } else if (base != null) {
+            // Source-less borrowed buffers keep their memory directly.
+            base = base.slice(amount, size - amount);
+        }
+
+        size -= amount;
+    }
+
+    @CRuby(value = "io_buffer_resize_slice", file = "io_buffer.c")
+    private void resizeSlice(ThreadContext context, int size) {
+        if (source == null) throw context.runtime.newBufferInvalidatedError("Uninitialized slice!");
+
+        RubyIOBuffer sourceBuffer = (RubyIOBuffer) source;
+        if (!sourceBuffer.validate()) throw context.runtime.newBufferInvalidatedError("Buffer is invalid!");
+
+        int sourceSize = sourceBuffer.size;
+        if (offset > sourceSize) throw context.runtime.newBufferInvalidatedError("Buffer is invalid!");
+
+        // Check the requested range, not the current one, so shrinking can make the slice valid again.
+        if (size > sourceSize - offset) throw argumentError(context, "Resized slice exceeds its source buffer!");
+
+        this.size = size;
+    }
+
+    @CRuby(value = "io_buffer_storage_resize", file = "io_buffer.c")
+    private void resizeStorage(ThreadContext context, int size) {
+        getBufferForReading(context);
+
+        synchronized (this) {
+            if (lockCount != 0) throw context.runtime.newBufferLockedError("Cannot resize locked buffer!");
+
+            // Checked before the empty case: a String-backed buffer has no base of its own.
+            if ((flags & EXTERNAL) != 0) throw context.runtime.newBufferAccessError("Cannot resize external buffer!");
+
+            if (base == null) {
+                initializeStorage(context.runtime, null, size, flagsForSize(size), null);
+                return;
+            }
+
+            if (size == 0) {
+                releaseStorage();
+                return;
+            }
+
+            // The JVM can't grow memory in place, so allocate and copy. CRuby keeps the type when it can
+            // reallocate in place: INTERNAL buffers everywhere, and MAPPED ones with mremap (Linux).
+            int flags = keepsTypeOnResize() ? this.flags : flagsForSize(size) | (this.flags & READONLY);
+            ByteBuffer resized = newBufferBase(context.runtime, size, flags);
+
+            resized.put(0, base, 0, Math.min(size, this.size));
+
+            this.base = resized;
+            this.size = size;
+            this.flags = flags;
+        }
+    }
+
+    @CRuby(value = "rb_io_buffer_resize", file = "io_buffer.c")
+    // CRuby resizes MAPPED buffers with mremap where it exists.
+    private static final boolean MREMAP_AVAILABLE = org.jruby.platform.Platform.IS_LINUX;
+
+    @CRuby(value = "rb_io_buffer_resize", file = "io_buffer.c", note = "realloc and mremap cases")
+    private boolean keepsTypeOnResize() {
+        if ((flags & INTERNAL) != 0) return true;
+
+        return (flags & MAPPED) != 0 && MREMAP_AVAILABLE;
+    }
+
+    public void resize(ThreadContext context, int size) {
+        if (isSlice()) {
+            resizeSlice(context, size);
+        } else {
+            resizeStorage(context, size);
+        }
+    }
+
+    // Allocation lifecycle operations need Storage.
+    @CRuby(value = "io_buffer_storage_from_view", file = "io_buffer.c")
+    private void checkStorage(ThreadContext context) {
+        if (isSlice()) throw context.runtime.newBufferAccessError("Slice does not manage an allocation!");
+    }
+
+    /**
+     * Release the only lock of a buffer made by {@link #newBufferLocked(ThreadContext, ByteBuffer, int, int)} and
+     * free it, so nothing can reach the borrowed memory afterwards.
+     */
+    @CRuby(value = "rb_io_buffer_free_locked", file = "io_buffer.c")
+    public IRubyObject freeLocked(ThreadContext context) {
+        checkStorage(context);
+
+        synchronized (this) {
+            int count = lockCount;
+
+            // Release first, so the borrowed memory is unreachable even if a hook left a lock behind.
+            releaseStorage();
+
+            if (count != 1) throw new IllegalStateException("expected lock count 1, got " + count);
+        }
+
+        return this;
+    }
+
+    @CRuby(value = "rb_io_buffer_initialize_copy", file = "io_buffer.c")
+    private IRubyObject initializeCopy(ThreadContext context, RubyIOBuffer other) {
+        if (this == other) return this;
+
+        checkFrozen();
+        other.lock(context);
+        try {
+            ByteBuffer otherBytes = other.getBufferForReading(context);
+            int size = otherBytes.capacity();
+
+            synchronized (this) {
+                if (lockCount != 0) throw context.runtime.newBufferLockedError("Cannot initialize locked buffer!");
+
+                releaseStorage();
+                initializeStorage(context.runtime, null, size, flagsForSize(size), null);
+            }
+
+            if (size != 0) base.put(0, otherBytes, 0, size);
+        } finally {
+            other.unlock(context);
+        }
+
+        return this;
+    }
+
+    @CRuby(value = "io_buffer_slice_initialize", file = "io_buffer.c")
+    private IRubyObject initializeSlice(ThreadContext context, IRubyObject[] args) {
+        checkFrozen();
+        Arity.checkArgumentCount(context, args, 1, 3);
+
+        if (source != null) throw runtimeError(context, "Slice is already initialized!");
+
+        RubyIOBuffer parent = castToBuffer(context, args[0]);
+        int offset = args.length >= 2 ? extractOptionalOffset(context, args[1]) : 0;
+        int length = args.length >= 3 ?
+                parent.extractLength(context, args[2], offset) :
+                parent.defaultLength(context, offset);
+        parent.validateRange(context, offset, length);
+
+        // Argument conversion may call Ruby code which initializes the receiver.
+        if (source != null) throw runtimeError(context, "Slice is already initialized!");
+
+        this.offset = offset;
+        this.size = length;
+        this.source = parent;
+
+        return this;
+    }
+
+    @CRuby(value = "io_buffer_slice_initialize_copy", file = "io_buffer.c")
+    private IRubyObject initializeSliceCopy(ThreadContext context, IRubyObject other) {
+        if (this == other) return this;
+
+        checkFrozen();
+
+        RubyIOBuffer original = castToBuffer(context, other);
+        if (!original.isSlice()) throw typeError(context, "Expected IO::Buffer::Slice!");
+        if (source != null) throw runtimeError(context, "Slice is already initialized!");
+
+        this.offset = original.offset;
+        this.size = original.size;
+        this.flags = original.flags;
+        this.source = original.source;
+
+        return this;
+    }
+
+    /** IO::Buffer::Storage's methods: allocation management and its predicates. */
+    public static class Storage {
+        @JRubyMethod(name = "initialize")
+        public static IRubyObject initialize(ThreadContext context, IRubyObject self) {
+            ((RubyIOBuffer) self).initialize(context, DEFAULT_SIZE, 0);
+            return self;
+        }
+
+        @JRubyMethod(name = "initialize")
+        public static IRubyObject initialize(ThreadContext context, IRubyObject self, IRubyObject size) {
+            ((RubyIOBuffer) self).initialize(context, extractSize(context, size), 0);
+            return self;
+        }
+
+        @JRubyMethod(name = "initialize")
+        public static IRubyObject initialize(ThreadContext context, IRubyObject self, IRubyObject size, IRubyObject flags) {
+            ((RubyIOBuffer) self).initialize(context, extractSize(context, size), extractFlags(context, flags));
+            return self;
+        }
+
+        @JRubyMethod(name = "initialize_copy")
+        public static IRubyObject initialize_copy(ThreadContext context, IRubyObject self, IRubyObject other) {
+            return ((RubyIOBuffer) self).initializeCopy(context, castToBuffer(context, other));
+        }
+
+        @JRubyMethod(name = "external?")
+        public static IRubyObject external_p(ThreadContext context, IRubyObject self) {
+            return asBoolean(context, (((RubyIOBuffer) self).flags & EXTERNAL) != 0);
+        }
+
+        @JRubyMethod(name = "internal?")
+        public static IRubyObject internal_p(ThreadContext context, IRubyObject self) {
+            return asBoolean(context, (((RubyIOBuffer) self).flags & INTERNAL) != 0);
+        }
+
+        @JRubyMethod(name = "mapped?")
+        public static IRubyObject mapped_p(ThreadContext context, IRubyObject self) {
+            return asBoolean(context, (((RubyIOBuffer) self).flags & MAPPED) != 0);
+        }
+
+        @JRubyMethod(name = "shared?")
+        public static IRubyObject shared_p(ThreadContext context, IRubyObject self) {
+            return asBoolean(context, (((RubyIOBuffer) self).flags & SHARED) != 0);
+        }
+
+        @JRubyMethod(name = "private?")
+        public static IRubyObject private_p(ThreadContext context, IRubyObject self) {
+            return asBoolean(context, (((RubyIOBuffer) self).flags & PRIVATE) != 0);
+        }
+
+        @JRubyMethod(name = "resize")
+        public static IRubyObject resize(ThreadContext context, IRubyObject self, IRubyObject size) {
+            return ((RubyIOBuffer) self).resize(context, size);
+        }
+
+        @JRubyMethod(name = "free")
+        public static IRubyObject free(ThreadContext context, IRubyObject self) {
+            ((RubyIOBuffer) self).checkFrozen();
+            return ((RubyIOBuffer) self).free(context);
+        }
+
+        @JRubyMethod(name = "transfer")
+        public static IRubyObject transfer(ThreadContext context, IRubyObject self) {
+            ((RubyIOBuffer) self).checkFrozen();
+            return ((RubyIOBuffer) self).transfer(context);
+        }
+    }
+
+    /** IO::Buffer::Slice's methods: a view relative to its parent. */
+    public static class Slice {
+        @JRubyMethod(name = "initialize", required = 1, optional = 2, checkArity = false)
+        public static IRubyObject initialize(ThreadContext context, IRubyObject self, IRubyObject[] args) {
+            return ((RubyIOBuffer) self).initializeSlice(context, args);
+        }
+
+        @JRubyMethod(name = "initialize_copy")
+        public static IRubyObject initialize_copy(ThreadContext context, IRubyObject self, IRubyObject other) {
+            return ((RubyIOBuffer) self).initializeSliceCopy(context, other);
+        }
+
+        @JRubyMethod(name = "resize")
+        public static IRubyObject resize(ThreadContext context, IRubyObject self, IRubyObject size) {
+            return ((RubyIOBuffer) self).resize(context, size);
+        }
+    }
+
+    @CRuby(value = "io_buffer_memmove", file = "io_buffer.c", note = "range checks")
+    private static void validateCopyRange(ThreadContext context, ByteBuffer destBuffer, int offset, int sourceOffset,
+                                          int sourceSize, int length) {
+        checkRange(context, destBuffer, offset, length);
+
         if ((long) sourceOffset + length > sourceSize) {
             throw argumentError(context, "The computed source range exceeds the size of the source buffer!");
         }
     }
 
-    @JRubyMethod(name = "<=>")
-    public IRubyObject op_cmp(ThreadContext context, IRubyObject other) {
-        ByteBuffer base = getBufferForReading(context);
-        ByteBuffer otherBase = ((RubyIOBuffer) other).getBufferForReading(context);
-
-        return asFixnum(context, base.compareTo(otherBase));
-    }
-
-    @JRubyMethod(name = "resize")
-    public IRubyObject resize(ThreadContext context, IRubyObject size) {
-        resize(context, toInt(context, size));
-
-        return this;
-    }
-
-    @CRuby(value = "rb_io_buffer_resize", file = "io_buffer.c")
-    public void resize(ThreadContext context, int size) {
-        if (isLocked()) {
-            throw context.runtime.newBufferLockedError("Cannot resize locked buffer!");
-        }
-
-        if (this.base == null) {
-            initialize(context, null, size, flagsForSize(size), context.nil);
-            return;
-        }
-
-        if (isExternal()) {
-            throw context.runtime.newBufferAccessError("Cannot resize external buffer!");
-        }
-
-        // no special behavior  for isInternal=true since we do not control the internals of ByteBuffers.
-
-        ByteBuffer newBase = this.base.isDirect() ? ByteBuffer.allocateDirect(size) : ByteBuffer.allocate(size);
-        this.base.limit(Math.min(size, this.base.capacity()));
-        newBase.put(this.base);
-        newBase.clear();
-
-        this.base = newBase;
-        this.size = size;
-    }
-
-    @CRuby(value = "io_buffer_clear", file = "io_buffer.c")
     @JRubyMethod(name = "clear")
     public IRubyObject clear(ThreadContext context) {
         return clear(context, 0, 0, size);
@@ -820,85 +1299,96 @@ public class RubyIOBuffer extends RubyObject {
     @JRubyMethod(name = "clear")
     public IRubyObject clear(ThreadContext context, IRubyObject _value, IRubyObject _offset) {
         int value = toInt(context, _value);
-        int offset = toInt(context, _offset);
-        if (offset > size) throw argumentError(context, "The given offset is bigger than the buffer size!");
-        return clear(context, value, offset, size - offset);
+        int offset = extractOptionalOffset(context, _offset);
+
+        return clear(context, value, offset, defaultLength(context, offset));
     }
 
     @JRubyMethod(name = "clear")
     public IRubyObject clear(ThreadContext context, IRubyObject _value, IRubyObject _offset, IRubyObject _length) {
         int value = toInt(context, _value);
-        int offset = toInt(context, _offset);
-        int length = toInt(context, _length);
-        return clear(context, value, offset, length);
+        int offset = extractOptionalOffset(context, _offset);
+
+        return clear(context, value, offset, extractLength(context, _length, offset));
     }
 
     @CRuby(value = "rb_io_buffer_clear", file = "io_buffer.c")
     private IRubyObject clear(ThreadContext context, int value, int offset, int length) {
+        checkFrozen();
         ByteBuffer buffer = getBufferForWriting(context);
-        if (size - length < offset) throw argumentError(context, "The given offset + length out of bounds!");
+        checkRange(context, buffer, offset, length);
 
-        if (buffer.hasArray()) Arrays.fill(buffer.array(), offset, offset + length, (byte) value);
+        for (int i = offset; i < offset + length; i++) buffer.put(i, (byte) value);
 
         return this;
     }
 
     @CRuby(value = "io_buffer_get_bytes_for_writing", file = "io_buffer.c")
     private ByteBuffer getBufferForWriting(ThreadContext context) {
-        if (isReadonly() || (source != null && source.isFrozen())) {
-            throw context.runtime.newBufferAccessError("Buffer is not writable!");
-        }
+        checkFrozen();
 
-        // TODO: validate our buffer
+        if (isReadonly()) throw context.runtime.newBufferAccessError("Buffer is not writable!");
 
-        if (base != null) {
-            return base;
-        }
+        ByteBuffer bytes = tryGetBytes();
+        if (bytes == INVALID) throw context.runtime.newBufferInvalidatedError("Buffer is invalid!");
 
-        if (size == 0) return EMPTY_BASE;
-
-        throw context.runtime.newBufferAllocationError("The buffer is not allocated!");
+        return bytes == null ? EMPTY_BASE : bytes;
     }
 
+    @CRuby(value = "io_buffer_get_bytes_for_reading", file = "io_buffer.c")
     private ByteBuffer getBufferForReading(ThreadContext context) {
-        // TODO: validate our buffer
+        ByteBuffer bytes = tryGetBytes();
+        if (bytes == INVALID) throw context.runtime.newBufferInvalidatedError("Buffer has been invalidated!");
 
-        if (base != null) {
-            return base;
-        }
-
-        if (size == 0) return EMPTY_BASE;
-
-        throw context.runtime.newBufferAllocationError("The buffer is not allocated!");
+        return bytes == null ? EMPTY_BASE : bytes;
     }
 
-    @JRubyMethod(name = "free")
+    @CRuby(value = "rb_io_buffer_free", file = "io_buffer.c")
     public IRubyObject free(ThreadContext context) {
-        if (isLocked()) {
-            throw context.runtime.newBufferLockedError("Buffer is locked!");
-        }
+        checkStorage(context);
 
-        freeInternal(context);
+        synchronized (this) {
+            if (lockCount != 0) throw context.runtime.newBufferLockedError("Buffer is locked!");
+
+            releaseStorage();
+        }
 
         return this;
     }
 
-    private boolean freeInternal(ThreadContext context) {
-        if (this.base != null) {
-            // No special handling for internal yet
+    @JRubyMethod(name = "bit_count")
+    public IRubyObject bit_count(ThreadContext context) {
+        return bitCount(context, 0, size);
+    }
 
-            // No special handling for mapped yet
+    @JRubyMethod(name = "bit_count")
+    public IRubyObject bit_count(ThreadContext context, IRubyObject _offset) {
+        int offset = extractOptionalOffset(context, _offset);
 
-            // We can only dereference and allow GC to clean it up
-            this.base = null;
-            this.size = 0;
-            this.flags = 0;
-            this.source = null;
+        return bitCount(context, offset, defaultLength(context, offset));
+    }
 
-            return true;
-        }
+    @JRubyMethod(name = "bit_count")
+    public IRubyObject bit_count(ThreadContext context, IRubyObject _offset, IRubyObject _length) {
+        int offset = extractOptionalOffset(context, _offset);
 
-        return false;
+        return bitCount(context, offset, extractLength(context, _length, offset));
+    }
+
+    @CRuby(value = "io_buffer_bit_count", file = "io_buffer.c")
+    private IRubyObject bitCount(ThreadContext context, int offset, int length) {
+        ByteBuffer base = getBufferForReading(context);
+        checkRange(context, base, offset, length);
+
+        int end = offset + length;
+        long count = 0;
+
+        // Eight bytes at a time, then the rest one by one:
+        int i = offset;
+        for (; i + 8 <= end; i += 8) count += Long.bitCount(base.getLong(i));
+        for (; i < end; i++) count += Integer.bitCount(Byte.toUnsignedInt(base.get(i)));
+
+        return asFixnum(context, count);
     }
 
     @JRubyMethod(name = "size_of", meta = true)
@@ -1192,9 +1682,8 @@ public class RubyIOBuffer extends RubyObject {
 
         DataType dataType = getDataType(type);
         int offset = toInt(context, _offset);
-        int size = this.size;
 
-        return getValue(context, buffer, size, dataType, offset);
+        return getValue(context, buffer, buffer.capacity(), dataType, offset);
     }
 
     private static IRubyObject getValue(ThreadContext context, ByteBuffer buffer, int size, DataType dataType, int offset) {
@@ -1254,8 +1743,8 @@ public class RubyIOBuffer extends RubyObject {
     @JRubyMethod(name = "get_values")
     public IRubyObject get_values(ThreadContext context, IRubyObject dataTypes, IRubyObject _offset) {
         int offset = toInt(context, _offset);
-        int size = this.size;
         ByteBuffer buffer = getBufferForReading(context);
+        int size = buffer.capacity();
 
         if (!(dataTypes instanceof RubyArray dataTypesArray)) {
             throw argumentError(context, "Argument data_types should be an array!");
@@ -1284,7 +1773,7 @@ public class RubyIOBuffer extends RubyObject {
         ByteBuffer buffer = getBufferForReading(context);
         DataType dataType = getDataType(_dataType);
 
-        return each(context, buffer, dataType, 0, size, block);
+        return each(context, buffer, dataType, 0, defaultCount(context, buffer, dataType, 0), block);
     }
 
     @JRubyMethod(name = "each")
@@ -1295,7 +1784,7 @@ public class RubyIOBuffer extends RubyObject {
         DataType dataType = getDataType(_dataType);
         int offset = toInt(context, _offset);
 
-        return each(context, buffer, dataType, offset, size - offset, block);
+        return each(context, buffer, dataType, offset, defaultCount(context, buffer, dataType, offset), block);
     }
 
     @JRubyMethod(name = "each")
@@ -1310,12 +1799,26 @@ public class RubyIOBuffer extends RubyObject {
         return each(context, buffer, dataType, offset, count, block);
     }
 
+    // The number of whole values from offset to the end of the resolved memory.
+    @CRuby(value = "io_buffer_extract_offset_count", file = "io_buffer.c", note = "default count")
+    private static int defaultCount(ThreadContext context, ByteBuffer buffer, DataType dataType, int offset) {
+        if (offset > buffer.capacity()) throw argumentError(context, "The given offset is bigger than the buffer size!");
+
+        return (buffer.capacity() - offset) / dataType.size;
+    }
+
     private IRubyObject each(ThreadContext context, ByteBuffer buffer, DataType dataType, int offset, int count, Block block) {
-        for (int i = 0 ; i < count; i++) {
-            int currentOffset = offset;
-            IRubyObject value = getValue(context, buffer, size, dataType, offset);
-            offset += dataType.size;
-            block.yieldSpecific(context, asFixnum(context, currentOffset), value);
+        // Lock so free, resize and transfer can't release or replace the memory while the block runs.
+        lock(context);
+        try {
+            for (int i = 0 ; i < count; i++) {
+                int currentOffset = offset;
+                IRubyObject value = getValue(context, buffer, buffer.capacity(), dataType, offset);
+                offset += dataType.size;
+                block.yieldSpecific(context, asFixnum(context, currentOffset), value);
+            }
+        } finally {
+            unlock(context);
         }
 
         return this;
@@ -1326,7 +1829,7 @@ public class RubyIOBuffer extends RubyObject {
         ByteBuffer buffer = getBufferForReading(context);
         DataType dataType = getDataType(_dataType);
 
-        return values(context, buffer, dataType, 0, size);
+        return values(context, buffer, dataType, 0, defaultCount(context, buffer, dataType, 0));
     }
 
     @JRubyMethod(name = "values")
@@ -1335,7 +1838,7 @@ public class RubyIOBuffer extends RubyObject {
         DataType dataType = getDataType(_dataType);
         int offset = toInt(context, _offset);
 
-        return values(context, buffer, dataType, offset, size - offset);
+        return values(context, buffer, dataType, offset, defaultCount(context, buffer, dataType, offset));
     }
 
     @JRubyMethod(name = "values")
@@ -1352,7 +1855,7 @@ public class RubyIOBuffer extends RubyObject {
         var values = allocArray(context, count);
 
         for (int i = 0 ; i < count; i++) {
-            IRubyObject value = getValue(context, buffer, size, dataType, offset);
+            IRubyObject value = getValue(context, buffer, buffer.capacity(), dataType, offset);
             offset += dataType.size;
             values.push(context, value);
         }
@@ -1390,10 +1893,22 @@ public class RubyIOBuffer extends RubyObject {
         return eachByte(context, buffer, offset, count, block);
     }
 
+    @CRuby(value = "io_buffer_each_byte", file = "io_buffer.c")
     private IRubyObject eachByte(ThreadContext context, ByteBuffer buffer, int offset, int count, Block block) {
-        for (int i = 0 ; i < count; i++) {
-            IRubyObject value = wrap(context, readByte(context, buffer, offset + i));
-            block.yieldSpecific(context, value);
+        if (offset < 0) throw argumentError(context, "Offset can't be negative!");
+        if ((long) offset + count > buffer.capacity()) {
+            throw argumentError(context, "Specified offset+count is bigger than the buffer size!");
+        }
+
+        // Lock so free, resize and transfer can't release or replace the memory while the block runs.
+        lock(context);
+        try {
+            for (int i = 0 ; i < count; i++) {
+                IRubyObject value = wrap(context, readByte(context, buffer, offset + i));
+                block.yieldSpecific(context, value);
+            }
+        } finally {
+            unlock(context);
         }
 
         return this;
@@ -1482,9 +1997,8 @@ public class RubyIOBuffer extends RubyObject {
 
         DataType dataType = getDataType(_dataType);
         int offset = toInt(context, _offset);
-        int size = this.size;
 
-        setValue(context, buffer, size, dataType, offset, _value);
+        setValue(context, buffer, buffer.capacity(), dataType, offset, _value);
 
         return asFixnum(context, offset + dataType.size);
     }
@@ -1492,8 +2006,8 @@ public class RubyIOBuffer extends RubyObject {
     @JRubyMethod(name = "set_values")
     public IRubyObject set_values(ThreadContext context, IRubyObject _dataTypes, IRubyObject _offset, IRubyObject _values) {
         int offset = toInt(context, _offset);
-        int size = this.size;
         ByteBuffer buffer = getBufferForWriting(context);
+        int size = buffer.capacity();
 
         if (!(_dataTypes instanceof RubyArray dataTypes)) {
             throw argumentError(context, "Argument data_types should be an array!");
@@ -1571,12 +2085,13 @@ public class RubyIOBuffer extends RubyObject {
     @CRuby(value = "io_buffer_copy", file = "io_buffer.c", note = "argument extraction, without locking the source")
     private IRubyObject copyFrom(ThreadContext context, RubyIOBuffer source, IRubyObject _offset, IRubyObject _length,
                                  IRubyObject _sourceOffset) {
-        int sourceSize = source.size;
+        ByteBuffer sourceBuffer = source.getBufferForReading(context);
+        int sourceSize = sourceBuffer.capacity();
         int offset = _offset == null ? 0 : extractOffset(context, _offset);
         int sourceOffset = extractSourceOffset(context, _sourceOffset, sourceSize);
         int length = extractCopyLength(context, _length, sourceSize, sourceOffset);
 
-        bufferCopy(context, offset, source.getBufferForReading(context), sourceOffset, sourceSize, length);
+        bufferCopy(context, offset, sourceBuffer, sourceOffset, sourceSize, length);
 
         return asFixnum(context, length);
     }
@@ -1605,14 +2120,14 @@ public class RubyIOBuffer extends RubyObject {
     @CRuby(value = "io_buffer_memmove", file = "io_buffer.c")
     private void bufferCopy(ThreadContext context, int offset, ByteBuffer sourceBuffer, int sourceOffset, int sourceSize, int length) {
         ByteBuffer destBuffer = getBufferForWriting(context);
-        validateCopyRange(context, offset, sourceOffset, sourceSize, length);
+        validateCopyRange(context, destBuffer, offset, sourceOffset, sourceSize, length);
 
         destBuffer.put(offset, sourceBuffer, sourceOffset, length);
     }
 
     private void bufferCopy(ThreadContext context, int offset, ByteList sourceBuffer, int sourceOffset, int sourceSize, int length) {
         ByteBuffer destBuffer = getBufferForWriting(context);
-        validateCopyRange(context, offset, sourceOffset, sourceSize, length);
+        validateCopyRange(context, destBuffer, offset, sourceOffset, sourceSize, length);
 
         destBuffer.put(offset, sourceBuffer.getUnsafeBytes(), sourceBuffer.begin() + sourceOffset, length);
     }
@@ -1649,7 +2164,7 @@ public class RubyIOBuffer extends RubyObject {
     private IRubyObject getString(ThreadContext context, int offset, int length, Encoding encoding) {
         ByteBuffer buffer = getBufferForReading(context);
 
-        validateRange(context, offset, length);
+        checkRange(context, buffer, offset, length);
 
         byte[] bytes = new byte[length];
         buffer.get(offset, bytes, 0, length);
@@ -1713,93 +2228,88 @@ public class RubyIOBuffer extends RubyObject {
 
     @JRubyMethod(name = "&")
     public IRubyObject op_and(ThreadContext context, IRubyObject _mask) {
-        RubyIOBuffer maskBuffer = castToMaskData(context, _mask);
+        RubyIOBuffer mask = castToMaskData(context, _mask);
+        ByteBuffer base = getBufferForReading(context);
+        ByteBuffer maskBase = mask.getBufferForReading(context);
+        checkMask(context, mask);
 
-        checkMask(context, maskBuffer);
+        RubyIOBuffer output = newBuffer(context.runtime, size, flagsForSize(size));
+        bufferAnd(output.getBufferForWriting(context), base, size, maskBase, mask.size);
 
-        RubyIOBuffer outputBuffer = newBuffer(context.runtime, size, flagsForSize(size));
-
-        bufferAnd(outputBuffer.base, base, size, maskBuffer.base, maskBuffer.size);
-
-        return outputBuffer;
+        return output;
     }
 
     @JRubyMethod(name = "|")
     public IRubyObject op_or(ThreadContext context, IRubyObject _mask) {
-        RubyIOBuffer maskBuffer = castToMaskData(context, _mask);
+        RubyIOBuffer mask = castToMaskData(context, _mask);
+        ByteBuffer base = getBufferForReading(context);
+        ByteBuffer maskBase = mask.getBufferForReading(context);
+        checkMask(context, mask);
 
-        checkMask(context, maskBuffer);
+        RubyIOBuffer output = newBuffer(context.runtime, size, flagsForSize(size));
+        bufferOr(output.getBufferForWriting(context), base, size, maskBase, mask.size);
 
-        RubyIOBuffer outputBuffer = newBuffer(context.runtime, size, flagsForSize(size));
-
-        bufferOr(outputBuffer.base, base, size, maskBuffer.base, maskBuffer.size);
-
-        return outputBuffer;
+        return output;
     }
 
     @JRubyMethod(name = "^")
     public IRubyObject op_xor(ThreadContext context, IRubyObject _mask) {
-        RubyIOBuffer maskBuffer = castToMaskData(context, _mask);
+        RubyIOBuffer mask = castToMaskData(context, _mask);
+        ByteBuffer base = getBufferForReading(context);
+        ByteBuffer maskBase = mask.getBufferForReading(context);
+        checkMask(context, mask);
 
-        checkMask(context, maskBuffer);
+        RubyIOBuffer output = newBuffer(context.runtime, size, flagsForSize(size));
+        bufferXor(output.getBufferForWriting(context), base, size, maskBase, mask.size);
 
-        RubyIOBuffer outputBuffer = newBuffer(context.runtime, size, flagsForSize(size));
-
-        bufferXor(outputBuffer.base, base, size, maskBuffer.base, maskBuffer.size);
-
-        return outputBuffer;
+        return output;
     }
 
     @JRubyMethod(name = "~")
     public IRubyObject op_not(ThreadContext context) {
-        RubyIOBuffer outputBuffer = newBuffer(context.runtime, size, flagsForSize(size));
+        ByteBuffer base = getBufferForReading(context);
 
-        bufferNot(outputBuffer.base, base, size);
+        RubyIOBuffer output = newBuffer(context.runtime, size, flagsForSize(size));
+        bufferNot(output.getBufferForWriting(context), base, size);
 
-        return outputBuffer;
+        return output;
     }
 
     @JRubyMethod(name = "and!")
     public IRubyObject and_bang(ThreadContext context, IRubyObject _mask) {
-        RubyIOBuffer maskData = castToMaskData(context, _mask);
+        RubyIOBuffer mask = castToMaskData(context, _mask);
+        checkFrozen();
+        getBufferForWriting(context);
+        checkMask(context, mask);
+        checkOverlaps(context, mask);
 
-        checkMask(context, maskData);
-        checkOverlaps(context, maskData);
-
-        ByteBuffer base = getBufferForWriting(context);
-        ByteBuffer maskBase = maskData.getBufferForReading(context);
-
-        bufferAndInPlace(base, size, maskBase, maskData.size);
+        bufferAndInPlace(getBufferForWriting(context), size, mask.getBufferForReading(context), mask.size);
 
         return this;
     }
 
     @JRubyMethod(name = "or!")
     public IRubyObject or_bang(ThreadContext context, IRubyObject _mask) {
-        RubyIOBuffer maskData = castToMaskData(context, _mask);
+        RubyIOBuffer mask = castToMaskData(context, _mask);
+        checkFrozen();
+        getBufferForWriting(context);
+        checkMask(context, mask);
+        checkOverlaps(context, mask);
 
-        checkMask(context, maskData);
-        checkOverlaps(context, maskData);
-
-        ByteBuffer base = getBufferForWriting(context);
-        ByteBuffer maskBase = maskData.getBufferForReading(context);
-
-        bufferOrInPlace(base, size, maskBase, maskData.size);
+        bufferOrInPlace(getBufferForWriting(context), size, mask.getBufferForReading(context), mask.size);
 
         return this;
     }
 
     @JRubyMethod(name = "xor!")
     public IRubyObject xor_bang(ThreadContext context, IRubyObject _mask) {
-        RubyIOBuffer maskData = castToMaskData(context, _mask);
+        RubyIOBuffer mask = castToMaskData(context, _mask);
+        checkFrozen();
+        getBufferForWriting(context);
+        checkMask(context, mask);
+        checkOverlaps(context, mask);
 
-        checkMask(context, maskData);
-        checkOverlaps(context, maskData);
-
-        ByteBuffer base = getBufferForWriting(context);
-        ByteBuffer maskBase = maskData.getBufferForReading(context);
-
-        bufferXorInPlace(base, size, maskBase, maskData.size);
+        bufferXorInPlace(getBufferForWriting(context), size, mask.getBufferForReading(context), mask.size);
 
         return this;
     }
@@ -1811,34 +2321,58 @@ public class RubyIOBuffer extends RubyObject {
 
     @JRubyMethod(name = "not!")
     public IRubyObject not_bang(ThreadContext context) {
-        ByteBuffer base = getBufferForWriting(context);
+        checkFrozen();
 
-        bufferNotInPlace(base, size);
+        bufferNotInPlace(getBufferForWriting(context), size);
 
         return this;
     }
 
+    @CRuby(value = "io_buffer_check_mask_size", file = "io_buffer.c")
     private static void checkMask(ThreadContext context, RubyIOBuffer buffer) {
         if (buffer.size == 0) {
             throw context.runtime.newBufferMaskError("Zero-length mask given!");
         }
     }
 
+    @CRuby(value = "io_buffer_check_overlaps", file = "io_buffer.c")
     private void checkOverlaps(ThreadContext context, RubyIOBuffer other) {
         if (bufferOverlaps(other)) {
-            throw context.runtime.newBufferMaskError("Mask overlaps source data!");
+            throw context.runtime.newBufferMaskError("Mask overlaps source buffer!");
         }
     }
 
+    @CRuby(value = "io_buffer_overlaps", file = "io_buffer.c")
     private boolean bufferOverlaps(RubyIOBuffer other) {
-        if (base != null && base.hasArray() && other.base != null && other.base.hasArray()) {
-            if (base.array() == other.base.array()) {
-                return true;
-            }
+        if (!validate() || !other.validate()) return false;
+        if (size == 0 || other.size == 0 || memoryOwner() != other.memoryOwner()) return false;
+
+        long start = memoryOffset(), otherStart = other.memoryOffset();
+        if (start <= otherStart) return otherStart - start < size;
+        return start - otherStart < other.size;
+    }
+
+    // The object whose memory this view uses: the byte array of a String, or the memory of the root Storage.
+    private Object memoryOwner() {
+        RubyIOBuffer buffer = this;
+        while (buffer.source instanceof RubyIOBuffer sourceBuffer) buffer = sourceBuffer;
+
+        if (buffer.source instanceof RubyString string) return string.getByteList().unsafeBytes();
+        return buffer.base;
+    }
+
+    // The offset of this view into the memory of memoryOwner().
+    private long memoryOffset() {
+        RubyIOBuffer buffer = this;
+        long offset = 0;
+
+        while (buffer.source instanceof RubyIOBuffer sourceBuffer) {
+            offset += buffer.offset;
+            buffer = sourceBuffer;
         }
 
-        // unsure how to detect overlap for native buffers
-        return false;
+        if (buffer.source instanceof RubyString string) offset += buffer.offset + string.getByteList().begin();
+        return offset;
     }
 
     private static void bufferAnd(ByteBuffer output, ByteBuffer base, int size, ByteBuffer mask, int maskSize) {
@@ -1903,8 +2437,7 @@ public class RubyIOBuffer extends RubyObject {
     @CRuby(value = "rb_io_buffer_read", file = "io_buffer.c")
     public IRubyObject read(ThreadContext context, IRubyObject io, int offset, int length) {
         RubyIO rubyIO = RubyIO.convertToIO(context, io);
-        getBufferForWriting(context);
-        validateRange(context, offset, length);
+        checkRange(context, getBufferForWriting(context), offset, length);
 
         if (length == 0) return asFixnum(context, 0);
 
@@ -1915,11 +2448,17 @@ public class RubyIOBuffer extends RubyObject {
             if (result != null) return result;
         }
 
-        // The scheduler's respond_to? check may have changed this buffer, so resolve it again.
-        ByteBuffer buffer = getBufferForWriting(context);
-        validateRange(context, offset, length);
+        // Lock so free, resize and transfer can't release or replace the memory while the IO runs. Resolve it
+        // again after locking: the scheduler's respond_to? check, or another thread, may have changed it.
+        lock(context);
+        try {
+            ByteBuffer buffer = getBufferForWriting(context);
+            checkRange(context, buffer, offset, length);
 
-        return readInternal(context, rubyIO, buffer, offset, length);
+            return readInternal(context, rubyIO, buffer, offset, length);
+        } finally {
+            unlock(context);
+        }
     }
 
     /**
@@ -1974,8 +2513,7 @@ public class RubyIOBuffer extends RubyObject {
     @CRuby(value = "rb_io_buffer_pread", file = "io_buffer.c")
     public IRubyObject pread(ThreadContext context, IRubyObject io, long from, int offset, int length) {
         RubyIO rubyIO = RubyIO.convertToIO(context, io);
-        getBufferForWriting(context);
-        validateRange(context, offset, length);
+        checkRange(context, getBufferForWriting(context), offset, length);
 
         if (length == 0) return asFixnum(context, 0);
 
@@ -1986,11 +2524,17 @@ public class RubyIOBuffer extends RubyObject {
             if (result != null) return result;
         }
 
-        // The scheduler's respond_to? check may have changed this buffer, so resolve it again.
-        ByteBuffer buffer = getBufferForWriting(context);
-        validateRange(context, offset, length);
+        // Lock so free, resize and transfer can't release or replace the memory while the IO runs. Resolve it
+        // again after locking: the scheduler's respond_to? check, or another thread, may have changed it.
+        lock(context);
+        try {
+            ByteBuffer buffer = getBufferForWriting(context);
+            checkRange(context, buffer, offset, length);
 
-        return preadInternal(context, rubyIO, buffer, from, offset, length);
+            return preadInternal(context, rubyIO, buffer, from, offset, length);
+        } finally {
+            unlock(context);
+        }
     }
 
     /**
@@ -2013,23 +2557,21 @@ public class RubyIOBuffer extends RubyObject {
         }
     }
 
-    // MRI: length parts of io_buffer_extract_length_offset and io_buffer_extract_length
+    @CRuby(value = "io_buffer_extract_offset_length", file = "io_buffer.c", note = "length with nil defaulting")
     private int extractLength(ThreadContext context, IRubyObject _length, int offset) {
         if (!_length.isNil()) return extractCount(context, _length, "Length can't be negative!");
 
         return defaultLength(context, offset);
     }
 
+    @CRuby(value = "io_buffer_default_length", file = "io_buffer.c")
     private int defaultLength(ThreadContext context, int offset) {
-        if (offset > size) {
-            throw argumentError(context, "The given offset is bigger than the buffer size!");
-        }
+        if (offset > size) throw argumentError(context, "The given offset is bigger than the buffer size!");
 
-        // Note that the "length" is computed by the size the offset.
         return size - offset;
     }
 
-    // MRI: offset parts of io_buffer_extract_length_offset and io_buffer_extract_offset
+    @CRuby(value = "io_buffer_extract_offset", file = "io_buffer.c")
     private static int extractOffset(ThreadContext context, IRubyObject _offset) {
         return extractCount(context, _offset, "Offset can't be negative!");
     }
@@ -2037,12 +2579,6 @@ public class RubyIOBuffer extends RubyObject {
     @CRuby(value = "io_buffer_extract_offset_length", file = "io_buffer.c", note = "offset, where nil means zero")
     private static int extractOptionalOffset(ThreadContext context, IRubyObject _offset) {
         return _offset.isNil() ? 0 : extractOffset(context, _offset);
-    }
-
-    private static RubyIOBuffer castToBuffer(ThreadContext context, IRubyObject object) {
-        if (!(object instanceof RubyIOBuffer buffer)) throw typeError(context, object, context.runtime.getIOBuffer());
-
-        return buffer;
     }
 
     // An Integer that is not negative. Like rb_int_negative_p, other types are not converted.
@@ -2053,10 +2589,9 @@ public class RubyIOBuffer extends RubyObject {
         return toInt(context, integer);
     }
 
+    @CRuby(value = "io_buffer_extract_size", file = "io_buffer.c")
     private static int extractSize(ThreadContext context, IRubyObject _size) {
-        if (RubyNumeric.negativeInt(context, _size)) {
-            throw argumentError(context, "Size can't be negative!");
-        }
+        if (RubyNumeric.negativeInt(context, _size)) throw argumentError(context, "Size can't be negative!");
 
         return toInt(context, _size);
     }
@@ -2083,8 +2618,7 @@ public class RubyIOBuffer extends RubyObject {
     @CRuby(value = "rb_io_buffer_write", file = "io_buffer.c")
     public IRubyObject write(ThreadContext context, IRubyObject io, int offset, int length) {
         RubyIO rubyIO = RubyIO.convertToIO(context, io).GetWriteIO();
-        getBufferForReading(context);
-        validateRange(context, offset, length);
+        checkRange(context, getBufferForReading(context), offset, length);
 
         if (length == 0) return asFixnum(context, 0);
 
@@ -2095,11 +2629,17 @@ public class RubyIOBuffer extends RubyObject {
             if (result != null) return result;
         }
 
-        // The scheduler's respond_to? check may have changed this buffer, so resolve it again.
-        ByteBuffer buffer = getBufferForReading(context);
-        validateRange(context, offset, length);
+        // Lock so free, resize and transfer can't release or replace the memory while the IO runs. Resolve it
+        // again after locking: the scheduler's respond_to? check, or another thread, may have changed it.
+        lock(context);
+        try {
+            ByteBuffer buffer = getBufferForReading(context);
+            checkRange(context, buffer, offset, length);
 
-        return writeInternal(context, rubyIO, buffer, offset, length);
+            return writeInternal(context, rubyIO, buffer, offset, length);
+        } finally {
+            unlock(context);
+        }
     }
 
     /**
@@ -2154,8 +2694,7 @@ public class RubyIOBuffer extends RubyObject {
     @CRuby(value = "rb_io_buffer_pwrite", file = "io_buffer.c")
     public IRubyObject pwrite(ThreadContext context, IRubyObject io, long from, int offset, int length) {
         RubyIO rubyIO = RubyIO.convertToIO(context, io).GetWriteIO();
-        getBufferForReading(context);
-        validateRange(context, offset, length);
+        checkRange(context, getBufferForReading(context), offset, length);
 
         if (length == 0) return asFixnum(context, 0);
 
@@ -2166,11 +2705,17 @@ public class RubyIOBuffer extends RubyObject {
             if (result != null) return result;
         }
 
-        // The scheduler's respond_to? check may have changed this buffer, so resolve it again.
-        ByteBuffer buffer = getBufferForReading(context);
-        validateRange(context, offset, length);
+        // Lock so free, resize and transfer can't release or replace the memory while the IO runs. Resolve it
+        // again after locking: the scheduler's respond_to? check, or another thread, may have changed it.
+        lock(context);
+        try {
+            ByteBuffer buffer = getBufferForReading(context);
+            checkRange(context, buffer, offset, length);
 
-        return pwriteInternal(context, rubyIO, buffer, from, offset, length);
+            return pwriteInternal(context, rubyIO, buffer, from, offset, length);
+        } finally {
+            unlock(context);
+        }
     }
 
     /**
@@ -2244,8 +2789,15 @@ public class RubyIOBuffer extends RubyObject {
         return swapAsLong(l);
     }
 
+    // Without a source: the memory (owned or borrowed, see flags), or null. With a source: unused.
     private ByteBuffer base;
+    // With a source (a String or an IO::Buffer): the byte offset of this view into it.
+    private int offset;
     private int size;
     private int flags;
     private IRubyObject source;
+    // Storage only: the reference-counted lock on the allocation, shared by every slice of it. Threads can lock
+    // slices of the same Storage at the same time, so the count is only changed, and checked before releasing
+    // the allocation, while holding the Storage's monitor.
+    private volatile int lockCount;
 }

@@ -87,6 +87,17 @@ describe "IO::Buffer.for" do
         end
       end
 
+      it "lets the string see bytes written through the buffer" do
+        string = +"abc"
+        string.should.valid_encoding?
+        IO::Buffer.for(string) do |buffer|
+          buffer.set_string("\xFF".b)
+        end
+        string.bytes.should == [255, 98, 99]
+        string.should_not.valid_encoding?
+        string.should_not.ascii_only?
+      end
+
       it "locks the original string to prevent modification" do
         IO::Buffer.for(@string) do |_buffer|
           -> { @string[0] = "t" }.should.raise(RuntimeError, "can't modify string; temporarily locked")

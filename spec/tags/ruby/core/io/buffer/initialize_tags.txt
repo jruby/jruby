@@ -1,14 +1,2 @@
 fails:IO::Buffer#initialize with size argument raises TypeError if size is not an Integer
-fails:IO::Buffer#initialize with size argument raises ArgumentError if size is negative
-fails:IO::Buffer#initialize with size and flags arguments raises IO::Buffer::AllocationError if neither IO::Buffer::MAPPED nor IO::Buffer::INTERNAL is given
-fails:IO::Buffer#initialize with size and flags arguments raises ArgumentError if flags is negative
 fails:IO::Buffer#initialize with size and flags arguments raises TypeError with non-Integer flags
-fails:IO::Buffer#initialize creates a buffer with default state
-fails:IO::Buffer#initialize with size and flags arguments allows extra flags
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#initialize with size and flags arguments infers IO::Buffer::MAPPED from IO::Buffer::SHARED
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#initialize with size and flags arguments infers IO::Buffer::MAPPED from IO::Buffer::PRIVATE
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#initialize with size and flags arguments infers the allocation mode if neither IO::Buffer::MAPPED nor IO::Buffer::INTERNAL is given
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#initialize with size and flags arguments raises ArgumentError if both IO::Buffer::MAPPED and IO::Buffer::INTERNAL are given
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#initialize with size and flags arguments raises ArgumentError if IO::Buffer::EXTERNAL is given
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#initialize with size and flags arguments raises ArgumentError if mapping flags are given with IO::Buffer::INTERNAL
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#initialize with size and flags arguments raises ArgumentError if both IO::Buffer::SHARED and IO::Buffer::PRIVATE are given

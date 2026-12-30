@@ -1,8 +1,0 @@
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#slice with a slice parent moves with its immediate parent when the parent advances
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#slice with a slice parent becomes invalid when advancing the parent leaves too little room
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#slice with a slice parent becomes valid again when a shrunken parent regrows
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#slice with a slice parent requires every ancestor's complete view to be valid
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#slice with a slice parent remains a view of its parent when resized to zero and grown again
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#slice with a slice parent does not expose allocation-management methods
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#slice with a slice parent shares the root allocation lock through the parent chain
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#slice with a slice parent respects write restrictions on an intermediate parent

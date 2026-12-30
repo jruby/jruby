@@ -1,11 +1,2 @@
 fails:IO::Buffer#valid? with a non-slice buffer is true for a freed file-backed buffer
-fails:IO::Buffer#valid? with a slice is false for a slice of a transferred buffer
-fails:IO::Buffer#valid? with a slice is false for a slice of a freed buffer
 fails:IO::Buffer#valid? with a slice is false for a slice of a freed file-backed buffer
-fails:IO::Buffer#valid? with a slice when buffer is resized is false when slice becomes outside the buffer
-fails:IO::Buffer#valid? with a slice when buffer is resized is false when buffer is copied on resize
-fails:IO::Buffer#valid? with a slice is independent of null? and empty?
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#valid? with a slice keeps referring to the same range after the source is relocated
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#valid? with a slice can become valid again when the source grows to include its range
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#valid? with a slice is false when its empty range no longer belongs to the source
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#valid? with a slice is false for a slice of a freed string-backed buffer

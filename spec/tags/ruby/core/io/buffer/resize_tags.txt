@@ -1,16 +1,3 @@
-fails:IO::Buffer#resize allows resizing to 0, freeing memory
-fails:IO::Buffer#resize raises ArgumentError if size is negative
 fails:IO::Buffer#resize raises TypeError if size is not an Integer
-fails:IO::Buffer#resize with a buffer created with .new resizes mapped buffer, changing type to internal
 fails:IO::Buffer#resize with a file-backed buffer created with .map disallows resizing shared buffer, raising IO::Buffer::AccessError
 fails:IO::Buffer#resize with a file-backed buffer created with .map resizes private buffer, discarding excess contents
-fails:IO::Buffer#resize with a String-backed buffer created with .string disallows resizing, raising IO::Buffer::AccessError
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#resize raises FrozenError without resizing a frozen buffer
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#resize with a slice of a buffer restores validity by resizing an offset-zero slice to zero
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#resize with a slice of a buffer rejects resizing a slice whose offset is beyond a null source
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#resize with a slice of a buffer changes the size of the view without modifying the source
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#resize with a slice of a buffer does not allocate when resized to zero
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#resize with a slice of a buffer raises ArgumentError when the resized view exceeds the source
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#resize with a slice of a buffer can be resized while the source allocation is locked
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#resize with a slice of a buffer preserves read-only access
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#resize with a slice of a buffer uses the immediate parent as the boundary for nested slices

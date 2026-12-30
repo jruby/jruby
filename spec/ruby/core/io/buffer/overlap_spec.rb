@@ -12,7 +12,14 @@ require_relative '../../../spec_helper'
     end
 
     ruby_version_is "4.1" do
-      it "accepts an empty destination at the start, inside, or end of the mask" do
+      it "raises InvalidatedError rather than MaskError for an invalid mask over the same memory" do
+      mask = @buffer.slice(0, 8)
+      @buffer.resize(4)
+      -> { @buffer.public_send(operation, mask) }.should.raise(IO::Buffer::InvalidatedError)
+      -> { @buffer.slice(0, 2).public_send(operation, mask) }.should.raise(IO::Buffer::InvalidatedError)
+    end
+
+    it "accepts an empty destination at the start, inside, or end of the mask" do
         [0, 4, 8].each do |offset|
           destination = @buffer.slice(offset, 0)
           destination.should_not.null?
@@ -38,6 +45,20 @@ require_relative '../../../spec_helper'
         )
       end
       @buffer.get_string.should == "abcdefgh"
+    end
+
+    it "rejects overlap in a buffer of the default size" do
+      buffer = IO::Buffer.new
+      begin
+        -> { buffer.public_send(operation, buffer) }.should.raise(
+          IO::Buffer::MaskError, "Mask overlaps source buffer!"
+        )
+        -> { buffer.slice(0, 2).public_send(operation, buffer.slice(1, 2)) }.should.raise(
+          IO::Buffer::MaskError, "Mask overlaps source buffer!"
+        )
+      ensure
+        buffer.free
+      end
     end
 
     # Adjacent-range overlap was fixed in Ruby 3.4 ([Bug #20933]).

@@ -1,3 +1,1 @@
 fails:IO::Buffer#transfer with a file-backed buffer created with .map transfers mapped memory to a new buffer, nullifying the original
-fails:IO::Buffer#transfer with a slice of a buffer nullifies buffer, invalidating the slice
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#transfer raises FrozenError without transferring a frozen buffer

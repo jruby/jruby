@@ -1,9 +1,0 @@
-fails:IO::Buffer#and! range checking rejects actual overlap in either address order
-fails:IO::Buffer#and! range checking accepts adjacent non-empty ranges in either address order
-fails:IO::Buffer#or! range checking rejects actual overlap in either address order
-fails:IO::Buffer#or! range checking accepts adjacent non-empty ranges in either address order
-fails:IO::Buffer#xor! range checking rejects actual overlap in either address order
-fails:IO::Buffer#xor! range checking accepts adjacent non-empty ranges in either address order
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#and! range checking accepts an empty destination at the start, inside, or end of the mask
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#or! range checking accepts an empty destination at the start, inside, or end of the mask
-fails(Ruby 4.1: IO::Buffer changes not implemented, Storage/Slice, advance, bit_count, slices and locking):IO::Buffer#xor! range checking accepts an empty destination at the start, inside, or end of the mask

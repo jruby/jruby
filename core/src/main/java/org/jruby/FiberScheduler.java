@@ -119,49 +119,45 @@ public class FiberScheduler {
 
     @CRuby(value = "rb_fiber_scheduler_io_read_memory", file = "scheduler.c")
     public static IRubyObject ioReadMemory(ThreadContext context, IRubyObject scheduler, IRubyObject io, ByteBuffer base, int size) {
-        RubyIOBuffer buffer = RubyIOBuffer.newBuffer(context, memory(base), size, RubyIOBuffer.LOCKED);
+        RubyIOBuffer buffer = RubyIOBuffer.newBufferLocked(context, memory(base), size, 0);
 
         try {
             return ioRead(context, scheduler, io, buffer, 0, size);
         } finally {
-            buffer.unlock(context);
-            buffer.free(context);
+            buffer.freeLocked(context);
         }
     }
 
     @CRuby(value = "rb_fiber_scheduler_io_pread_memory", file = "scheduler.c")
     public static IRubyObject ioPReadMemory(ThreadContext context, IRubyObject scheduler, IRubyObject io, ByteBuffer base, long from, int size) {
-        RubyIOBuffer buffer = RubyIOBuffer.newBuffer(context, memory(base), size, RubyIOBuffer.LOCKED);
+        RubyIOBuffer buffer = RubyIOBuffer.newBufferLocked(context, memory(base), size, 0);
 
         try {
             return ioPRead(context, scheduler, io, buffer, from, 0, size);
         } finally {
-            buffer.unlock(context);
-            buffer.free(context);
+            buffer.freeLocked(context);
         }
     }
 
     @CRuby(value = "rb_fiber_scheduler_io_write_memory", file = "scheduler.c")
     public static IRubyObject ioWriteMemory(ThreadContext context, IRubyObject scheduler, IRubyObject io, ByteBuffer base, int size) {
-        RubyIOBuffer buffer = RubyIOBuffer.newBuffer(context, memory(base), size, RubyIOBuffer.LOCKED | RubyIOBuffer.READONLY);
+        RubyIOBuffer buffer = RubyIOBuffer.newBufferLocked(context, memory(base), size, RubyIOBuffer.READONLY);
 
         try {
             return ioWrite(context, scheduler, io, buffer, 0, size);
         } finally {
-            buffer.unlock(context);
-            buffer.free(context);
+            buffer.freeLocked(context);
         }
     }
 
     @CRuby(value = "rb_fiber_scheduler_io_pwrite_memory", file = "scheduler.c")
     public static IRubyObject ioPWriteMemory(ThreadContext context, IRubyObject scheduler, IRubyObject io, ByteBuffer base, long from, int size) {
-        RubyIOBuffer buffer = RubyIOBuffer.newBuffer(context, memory(base), size, RubyIOBuffer.LOCKED | RubyIOBuffer.READONLY);
+        RubyIOBuffer buffer = RubyIOBuffer.newBufferLocked(context, memory(base), size, RubyIOBuffer.READONLY);
 
         try {
             return ioPWrite(context, scheduler, io, buffer, from, 0, size);
         } finally {
-            buffer.unlock(context);
-            buffer.free(context);
+            buffer.freeLocked(context);
         }
     }
 
