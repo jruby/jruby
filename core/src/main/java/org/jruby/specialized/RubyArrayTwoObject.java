@@ -356,10 +356,10 @@ public class RubyArrayTwoObject extends RubyArraySpecialized {
         if (!packed()) return super.collectArray(context, block);
         if (!block.isGiven()) return makeShared();
 
-        IRubyObject newCar = block.yieldNonArray(context, this.car, null);
+        IRubyObject newCar = block.yield(context, this.car);
 
         if (realLength == 2) { // no size change, yield last elt and return
-            return new RubyArrayTwoObject(context.runtime, newCar, block.yieldNonArray(context, cdr, null));
+            return new RubyArrayTwoObject(context.runtime, newCar, block.yield(context, cdr));
         }
 
         // size has changed, unpack and continue with loop form
@@ -375,7 +375,7 @@ public class RubyArrayTwoObject extends RubyArraySpecialized {
         for (; i < this.realLength; i++) {
             // Do not coarsen the "safe" check, since it will misinterpret AIOOBE from the yield
             // See JRUBY-5434
-            safeArraySet(context, arr, i, block.yieldNonArray(context, eltOk(i), null)); // arr[i] = ...
+            safeArraySet(context, arr, i, block.yield(context, eltOk(i))); // arr[i] = ...
         }
 
         // use iteration count as new size in case something was deleted along the way
