@@ -815,6 +815,31 @@ describe "Module#prepend" do
     klass.ancestors.take(4).should == [klass, submod, mod, Object]
   end
 
+  it "keeps inherited methods visible to other threads during the first prepend" do
+    100.times do
+      parent = Class.new { attr_reader :value }
+      child = Class.new(parent)
+      object = child.new
+      object.instance_variable_set(:@value, 42)
+
+      started = stop = false
+      thread = Thread.new do
+        until stop
+          child.define_method(:unrelated) {} # clears the method cache of child
+          object.value
+          started = true
+          Thread.pass
+        end
+      end
+
+      Thread.pass until started
+      parent.prepend(Module.new)
+      stop = true
+      thread.join # raises NameError if value was missing
+      object.value.should == 42
+    end
+  end
+
   # https://bugs.ruby-lang.org/issues/17423
   describe "when module already exists in ancestor chain" do
     it "modifies the ancestor chain" do
