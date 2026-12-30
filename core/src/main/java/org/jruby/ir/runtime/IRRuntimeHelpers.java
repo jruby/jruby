@@ -798,7 +798,8 @@ public class IRRuntimeHelpers {
             }
 
             if (isKwarg) {
-                return KwargsAction.RETURN_DUP;
+                // a fresh hash can be consumed in place (ReceiveKeywordArg deletes)
+                return (callInfo & CALL_KEYWORD_FRESH) != 0 ? KwargsAction.RETURN_HASH : KwargsAction.RETURN_DUP;
             }
 
             return KwargsAction.RETURN_HASH;
@@ -970,7 +971,7 @@ public class IRRuntimeHelpers {
         } else if (!hasKeywords(callInfo)) {
             return KwargsAction.RETURN_UNDEFINED;
         } else if (acceptsKeywords && !empty) {
-            return KwargsAction.RETURN_DUP;
+            return (callInfo & CALL_KEYWORD_FRESH) != 0 ? KwargsAction.RETURN_HASH : KwargsAction.RETURN_DUP;
         } else {
             return KwargsAction.REPLACE_WITH_DUP_RETURN_UNDEFINED;
         }
@@ -995,7 +996,11 @@ public class IRRuntimeHelpers {
     public static void setCallInfo(ThreadContext context, int flags) {
         // Forwarding args set callInfo elsewhere based on the incoming call structure.
         // We leave them as-is and return.
-        if ((flags & CALL_FORWARDING) != 0) return;
+        if ((flags & CALL_FORWARDING) != 0) {
+            // but the keywords hash is the frame's own ** local, shared by every forward call
+            context.callInfo &= ~CALL_KEYWORD_FRESH;
+            return;
+        }
 
         // CALL_KEYWORD_EMPTY is set dynamically while building this call's arguments (argsPush,
         // isHashEmpty, irSplat) when a keyword-rest or splat turns out to be empty, and it must
@@ -1008,7 +1013,8 @@ public class IRRuntimeHelpers {
         if ((flags & (CALL_KEYWORD_REST | CALL_SPLATS)) != 0) {
             context.callInfo = (context.callInfo & CALL_KEYWORD_EMPTY) | flags;
         } else {
-            context.callInfo = flags;
+            // literal keywords: this call site builds the hash for each call
+            context.callInfo = (flags & CALL_KEYWORD) != 0 ? flags | CALL_KEYWORD_FRESH : flags;
         }
     }
 
