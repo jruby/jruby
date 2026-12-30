@@ -301,7 +301,7 @@ public class MathLinker {
     private static LookupCache searchWithCache(final String operator, IRubyObject caller, RubyClass selfClass, JRubyCallSite site) {
         LookupCache cache = site.entry;
         if (!cache.typeOk(selfClass)) {
-            cache = strategy.acquireCache(selfClass, operator);
+            cache = strategy.acquireCache(selfClass, operator, null);
             if (InvokeDynamicSupport.methodMissing(cache.cacheEntry(), site.callType, operator, caller)) {
                 return null; // TODO rework method-missing
             }
