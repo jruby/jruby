@@ -139,7 +139,10 @@ class Enumerator
     def initialize(obj, size = nil, &block)
       _block_error(:new) unless block
       @receiver = obj
-      super(size, &self.class.make_proc(obj, &block))
+      super(&self.class.make_proc(obj, &block))
+      # MRI: lazy_initialize keeps the size as given, without the to_int conversion of Enumerator.new
+      __set_size__(size)
+      self
     end
 
     def self.make_proc(obj)

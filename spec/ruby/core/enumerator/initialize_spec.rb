@@ -43,6 +43,12 @@ describe "Enumerator#initialize" do
     @uninitialized.send(:initialize, 100) {}.size.should == 100
   end
 
+  it "sets size to the given size converted with #to_int" do
+    size = mock("enumerator size")
+    size.should_receive(:to_int).and_return(100)
+    @uninitialized.send(:initialize, size) {}.size.should == 100
+  end
+
   it "sets size to the given size if the given size is a Proc" do
     @uninitialized.send(:initialize, -> { 200 }) {}.size.should == 200
   end

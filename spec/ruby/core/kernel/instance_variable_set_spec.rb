@@ -49,6 +49,14 @@ describe "Kernel#instance_variable_set" do
     -> { "".instance_variable_set(KernelSpecs::B.new, 4) }.should.raise(NameError)
   end
 
+  it "raises a NameError with the converted name if the passed object, when coerced with to_str, does not start with @" do
+    obj = mock("instance variable name")
+    obj.should_receive(:to_str).and_return("test")
+    -> { "".instance_variable_set(obj, 4) }.should.raise(NameError, /test/) { |e|
+      e.name.to_s.should == "test"
+    }
+  end
+
   it "raises a NameError if pass an object that cannot be a symbol" do
     -> { "".instance_variable_set(:c, 1) }.should.raise(NameError)
   end

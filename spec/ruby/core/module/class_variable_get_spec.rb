@@ -66,6 +66,22 @@ describe "Module#class_variable_get" do
     c.send(:class_variable_get, o).should == "test"
   end
 
+  it "raises a NameError with the converted name when an uninitialized class variable is given using to_str" do
+    c = Class.new
+    (o = mock('class variable name')).should_receive(:to_str).and_return("@@no_class_var")
+    -> { c.send(:class_variable_get, o) }.should.raise(NameError, /@@no_class_var/) { |e|
+      e.name.to_s.should == "@@no_class_var"
+    }
+  end
+
+  it "raises a NameError with the converted name when the name given using to_str is not allowed" do
+    c = Class.new
+    (o = mock('class variable name')).should_receive(:to_str).and_return("invalid_name")
+    -> { c.send(:class_variable_get, o) }.should.raise(NameError, /invalid_name/) { |e|
+      e.name.to_s.should == "invalid_name"
+    }
+  end
+
   it "raises a TypeError when the given names can't be converted to strings using to_str" do
     c = Class.new { class_variable_set :@@class_var, "test" }
     o = mock('123')

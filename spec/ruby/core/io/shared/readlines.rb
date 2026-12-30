@@ -127,6 +127,17 @@ describe :io_readlines_options_19, shared: true do
       end
     end
 
+    describe "when the object responds to #to_hash" do
+      it "does not take options from it" do
+        obj = mock("io readlines options")
+        obj.should_not_receive(:to_hash)
+
+        -> {
+          IO.send(@method, @name, obj, &@object)
+        }.should.raise(TypeError)
+      end
+    end
+
     describe "when the object is neither Integer nor String" do
       it "raises TypeError exception" do
         obj = mock("not io readlines limit")

@@ -180,6 +180,12 @@ describe "IO#each_line" do
       @io.each_line(chomp: true).to_a.should == IOSpecs.lines_without_newline_characters
     end
 
+    it "does not take options from an object responding to #to_hash" do
+      options = mock("options")
+      options.should_not_receive(:to_hash)
+      -> { @io.each_line(options) { |s| } }.should.raise(TypeError)
+    end
+
     it "raises exception when options passed as Hash" do
       -> {
         @io.each_line({ chomp: true }) { |s| }
