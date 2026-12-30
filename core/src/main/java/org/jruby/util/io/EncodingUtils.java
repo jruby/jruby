@@ -2001,6 +2001,28 @@ public class EncodingUtils {
     }
 
     public static int encCrStrBufCat(Ruby runtime, CodeRangeable str, byte[] ptrBytes, int ptr, int len, Encoding ptrEnc, int ptr_cr) {
+        ByteList strBytes = str.getByteList();
+        Encoding strEnc = strBytes.getEncoding();
+
+        // fast path: same encoding with both code ranges known (hot interpolation/append);
+        // kept small so C2 can inline it, the general case lives in encCrStrBufCatSlow
+        if (strEnc == ptrEnc && ptr_cr != StringSupport.CR_UNKNOWN) {
+            int str_cr = strBytes.getRealSize() > 0 ? str.getCodeRange() : StringSupport.CR_7BIT;
+            if (str_cr != StringSupport.CR_UNKNOWN) {
+                final int res_cr =
+                        str_cr == StringSupport.CR_7BIT ? ptr_cr :
+                        str_cr == StringSupport.CR_VALID ? (ptr_cr == StringSupport.CR_7BIT || ptr_cr == StringSupport.CR_VALID ? str_cr : ptr_cr) :
+                        (len > 0 ? StringSupport.CR_UNKNOWN : str_cr);
+                strBufCat(runtime, str, ptrBytes, ptr, len);
+                str.setCodeRange(res_cr);
+                return ptr_cr;
+            }
+        }
+
+        return encCrStrBufCatSlow(runtime, str, ptrBytes, ptr, len, ptrEnc, ptr_cr);
+    }
+
+    private static int encCrStrBufCatSlow(Ruby runtime, CodeRangeable str, byte[] ptrBytes, int ptr, int len, Encoding ptrEnc, int ptr_cr) {
         Encoding strEnc = str.getByteList().getEncoding();
         Encoding resEnc;
         int str_cr, res_cr;
