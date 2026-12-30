@@ -30,7 +30,6 @@
 package org.jruby.parser;
 
 import java.io.Serializable;
-import java.lang.invoke.MethodHandle;
 import java.util.ArrayList;
 import java.util.Arrays;
 
@@ -60,6 +59,7 @@ import org.jruby.ir.IRMethod;
 import org.jruby.ir.IRScope;
 import org.jruby.ir.IRScopeType;
 import org.jruby.runtime.DynamicScope;
+import org.jruby.runtime.scope.DynamicScopeFactory;
 import org.jruby.runtime.Helpers;
 import org.jruby.runtime.Signature;
 import org.jruby.runtime.ThreadContext;
@@ -130,7 +130,7 @@ public class StaticScope implements Serializable, Cloneable {
 
     private RubyModule overlayModule;
 
-    private volatile MethodHandle constructor;
+    private volatile DynamicScopeFactory constructor;
 
     private volatile Collection<String> ivarNames;
 
@@ -206,28 +206,23 @@ public class StaticScope implements Serializable, Cloneable {
     }
 
     public DynamicScope construct(DynamicScope parent) {
-        MethodHandle constructor = this.constructor;
+        DynamicScopeFactory constructor = this.constructor;
 
         if (constructor == null) constructor = acquireConstructor();
 
-        try {
-            return (DynamicScope) constructor.invokeExact(this, parent);
-        } catch (Throwable e) {
-            Helpers.throwException(e);
-            return null; // not reached
-        }
+        return constructor.newScope(this, parent);
     }
 
-    private synchronized MethodHandle acquireConstructor() {
+    private synchronized DynamicScopeFactory acquireConstructor() {
         // check again
-        MethodHandle constructor = this.constructor;
+        DynamicScopeFactory constructor = this.constructor;
 
         if (constructor != null) return constructor;
 
         int numberOfVariables = getNumberOfVariables();
 
         if (numberOfVariables > MAX_SPECIALIZED_SIZE) {
-            constructor = ManyVarsDynamicScope.CONSTRUCTOR;
+            constructor = ManyVarsDynamicScope.FACTORY;
         } else {
             constructor = DynamicScopeGenerator.generate(numberOfVariables);
         }
