@@ -48,6 +48,7 @@ import org.jruby.runtime.Binding;
 import org.jruby.runtime.Block;
 import org.jruby.runtime.BlockBody;
 import org.jruby.runtime.ClassIndex;
+import org.jruby.runtime.Frame;
 import org.jruby.runtime.Helpers;
 import org.jruby.runtime.IRBlockBody;
 import org.jruby.runtime.JavaSites;
@@ -385,22 +386,29 @@ public class RubyProc extends RubyObject implements DataType {
     public final IRubyObject call(ThreadContext context, IRubyObject[] args, IRubyObject self, RubyModule sourceModule, Block passedBlock) {
         assert args != null;
 
-        Block newBlock;
+        return bindBlock(self, sourceModule).call(context, args, passedBlock);
+    }
 
-        // bind to new self and source module, if given
-        if (self == null || sourceModule == null) {
-            newBlock = block;
-        } else {
-            newBlock = block.cloneBlockAndFrame();
-            if (self != null) {
-                newBlock.getBinding().setSelf(self);
-            }
-            if (sourceModule != null) {
-                newBlock.getFrame().setKlazz(sourceModule);
-            }
-        }
+    /**
+     * @return this proc's block bound to a new self and source module, with its own copy of the frame. If either is
+     * null, the block itself.
+     */
+    public Block bindBlock(IRubyObject self, RubyModule sourceModule) {
+        if (self == null || sourceModule == null) return block;
 
-        return newBlock.call(context, args, passedBlock);
+        return bindBlock(self, sourceModule, block.getFrame().duplicate());
+    }
+
+    /**
+     * @param frame a copy of this proc's frame for the new block to run on
+     * @return this proc's block bound to a new self and source module, running on the given frame
+     */
+    public Block bindBlock(IRubyObject self, RubyModule sourceModule, Frame frame) {
+        Block newBlock = block.cloneBlockWithFrame(frame, EvalType.NONE);
+        newBlock.getBinding().setSelf(self);
+        newBlock.getFrame().setKlazz(sourceModule);
+
+        return newBlock;
     }
 
     @Deprecated(since = "10.0.0.0")

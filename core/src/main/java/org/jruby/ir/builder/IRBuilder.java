@@ -2919,6 +2919,13 @@ public abstract class IRBuilder<U, V, W, X, Y, Z> {
                     addInstr(new RuntimeHelperCall(temp(), RESET_GVAR_UNDERSCORE, new Operand[] { rbi.savedExceptionVariable }));
                 }
 
+                // As in CRuby, a block left by return fires :b_return on the line of the return
+                if (RubyInstanceConfig.FULL_TRACE_ENABLED && !(scope instanceof IREvalScript)) {
+                    addInstr(new LineNumberInstr(line));
+                    addInstr(new TraceInstr(RubyEvent.B_RETURN, getCurrentModuleVariable(), getName(), getFileName(),
+                            line + 1, traceValue(retVal)));
+                }
+
                 addInstr(new NonlocalReturnInstr(retVal, definedWithinMethod ? scope.getNearestMethod().getId() : "--none--"));
             }
         } else if (scope.isModuleBody()) {

@@ -61,7 +61,7 @@ import org.jruby.runtime.builtin.IRubyObject;
  *
  * @see ThreadContext
  */
-public final class Frame {
+public sealed class Frame permits BmethodFrame {
     /** The class against which this call is executing. */
     private RubyModule klazz;
 
@@ -110,7 +110,7 @@ public final class Frame {
      * Copy constructor, since Frame objects are pre-allocated and updated
      * when needed.
      */
-    private Frame(Frame frame) {
+    Frame(Frame frame) {
         assert frame.block != null;
 
         this.self = frame.self;

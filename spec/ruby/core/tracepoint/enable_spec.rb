@@ -415,6 +415,20 @@ describe 'TracePoint#enable' do
         ScratchPad.recorded.should == [:foo]
       end
 
+      it 'accepts a Method defined with define_method' do
+        trace = TracePoint.new(:call, :return, :b_call, :b_return) do |tp|
+          next unless TracePointSpec.target_thread?
+          ScratchPad << tp.event
+        end
+
+        obj = Class.new { define_method(:foo) {} }.new
+        trace.enable(target: obj.method(:foo)) do
+          obj.foo
+        end
+
+        ScratchPad.recorded.should == [:call, :b_call, :b_return, :return]
+      end
+
       it 'accepts Proc' do
         trace = TracePoint.new(:b_call) do |tp|
           next unless TracePointSpec.target_thread?

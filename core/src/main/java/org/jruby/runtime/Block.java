@@ -277,10 +277,17 @@ public class Block implements FunctionOneOrTwoOrThree<ThreadContext, IRubyObject
     }
 
     public Block cloneBlockAndFrame(EvalType evalType) {
+        return cloneBlockWithFrame(binding.getFrame().duplicate(), evalType);
+    }
+
+    /**
+     * @param frame a copy of this block's frame for the new block to run on
+     */
+    public Block cloneBlockWithFrame(Frame frame, EvalType evalType) {
         Binding oldBinding = binding;
         Binding binding = new Binding(
                 oldBinding.getSelf(),
-                oldBinding.getFrame().duplicate(),
+                frame,
                 oldBinding.getVisibility(),
                 oldBinding.getDynamicScope(),
                 oldBinding.getMethod(),
