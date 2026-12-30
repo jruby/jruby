@@ -7,7 +7,7 @@ exclude :test_dup_warn, "temporary failure due to disabling a warning jruby/joni
 exclude :test_extended_comment_invalid_escape_bug_18294, "needs investigation"
 exclude :test_invalid_escape_error, "needs investigation"
 exclude :test_invalid_fragment, "needs investigation"
-exclude :test_linear_performance, "needs DFA or caching to support linear-time matches (https://github.com/jruby/jruby/issues/8724)"
+exclude :test_linear_performance, "Joni's per-attempt memoization does not bound the full search (https://github.com/jruby/jruby/issues/8724)"
 exclude :test_match_cache_atomic, "times out without error on JRuby, adds 10s for no value"
 exclude :test_match_cache_atomic_complex, "times out without error on JRuby, adds 10s for no value"
 exclude :test_match_cache_exponential, "times out without error on JRuby, adds 10s for no value"
