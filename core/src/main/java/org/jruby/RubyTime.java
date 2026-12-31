@@ -45,6 +45,7 @@ import org.joda.time.*;
 import org.joda.time.format.DateTimeFormat;
 import org.joda.time.format.DateTimeFormatter;
 import org.joda.time.tz.FixedDateTimeZone;
+import org.jruby.anno.CRuby;
 import org.jruby.anno.JRubyClass;
 import org.jruby.anno.JRubyMethod;
 import org.jruby.ast.util.ArgsUtil;
@@ -250,7 +251,7 @@ public class RubyTime extends RubyObject {
         return parseTZString(context, zone);
     }
 
-    // MRI: utc_offset_arg
+    @CRuby(value = "utc_offset_arg", file = "time.c", note = "string and numeric UTC offsets")
     public static DateTimeZone getTimeZoneFromUtcOffset(ThreadContext context, IRubyObject arg) {
         // No lookup by arg.toString() in the runtime's timezone cache: it also holds TZ values (TZ "UTC" is
         // Etc/UTC there) and 3600 and "3600" would share a key. getTimeZoneWithOffset caches the zone.
@@ -312,6 +313,7 @@ public class RubyTime extends RubyObject {
             if (sec > -1) {
                 if (sec == 7 && tmpBytes.get(sec-1) != ':') return null;
                 if (!Character.isDigit(tmpBytes.get(sec)) || !Character.isDigit(tmpBytes.get(sec+1))) return null;
+                if (tmpBytes.get(sec) > '5') return null;
                 n += (tmpBytes.get(sec) * 10 + tmpBytes.get(sec+1) - '0' * 11);
             }
 
@@ -625,14 +627,15 @@ public class RubyTime extends RubyObject {
 
     @JRubyMethod(name = "localtime")
     public RubyTime localtime(ThreadContext context, IRubyObject arg) {
-        setIsTzRelative(false);
-        final DateTimeZone zone = handleUTCDateTimeZone(context, arg);
-
+        final DateTimeZone zone = getTimeZoneFromUtcOffset(context, arg);
         if (zone == null) {
+            if (arg instanceof RubyString str && str.getEncoding().isAsciiCompatible()) {
+                throw invalidUTCOffset(context, str);
+            }
             throw invalidUTCOffset(context);
         }
 
-        return adjustTimeZone(context, zone, isTzRelative);
+        return adjustTimeZone(context, zone, !isUTCZoneString(arg, zone));
     }
 
     private RubyTime adjustTimeZone(ThreadContext context, final DateTimeZone zone, boolean isTzRelative) {
