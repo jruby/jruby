@@ -1795,6 +1795,27 @@ modes.each do |mode|
       end
     end
 
+    it "invalidates calls for every module the lookup walked past" do
+      run(<<~'RUBY') do |result|
+        top = Module.new { def a = :top_a; def b = :top_b }
+        mid = Module.new
+        middle = Module.new { include mid }
+        root = Class.new
+        base = Class.new(root) { include top }
+        klass = Class.new(base) { include middle }
+        object = klass.new
+        call_a = -> { object.a }
+        call_b = -> { object.b }
+        2.times { call_a.call; call_b.call }
+        root.class_eval { def a = :root_a } # shadowed by top
+        before = [call_a.call, call_b.call]
+        mid.module_eval { def a = :mid_a } # reached through middle's include
+        before + [call_a.call, call_b.call]
+      RUBY
+        expect(result).to eq [:top_a, :top_b, :mid_a, :top_b]
+      end
+    end
+
     it "invalidates calls after removing a method from a prepended class" do
       run(<<~'RUBY') do |result|
         wrapper = Module.new do

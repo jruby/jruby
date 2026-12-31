@@ -12,11 +12,12 @@ import java.lang.invoke.SwitchPoint;
  * method lookup. As long as this cache {@link #isValid()}, the method contained here can be invoked directly against
  * the same target type without additional searches.
  *
- * Implementation note: This currently gathers SwitchPoint objects from each searched descendant. Modification of any
- * one of those descendants will invalidate its SwitchPoint, rendering this cache invalid.
+ * Implementation note: A lookup links the SwitchPoints of every type it searched into one, so modification of any
+ * of them renders this cache invalid while call sites only need a single guard. Combined lookups (method_missing,
+ * refinements) carry one per lookup.
  *
  * @param cacheEntry the original CacheEntry for the method
- * @param switchPoints a collection of SwitchPoints from types traversed while searching for the method
+ * @param switchPoints SwitchPoints invalidated when any type traversed while searching for the method changes
  */
 public record LookupCache(CacheEntry cacheEntry, SwitchPoint... switchPoints) {
     public static final LookupCache NULL_CACHE = new LookupCache(CacheEntry.NULL_CACHE);

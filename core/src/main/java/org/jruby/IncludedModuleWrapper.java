@@ -33,8 +33,6 @@
 
 package org.jruby;
 
-import java.lang.invoke.SwitchPoint;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +43,7 @@ import org.jruby.runtime.ThreadContext;
 import org.jruby.runtime.Visibility;
 import org.jruby.runtime.builtin.IRubyObject;
 import org.jruby.runtime.builtin.Variable;
+import org.jruby.runtime.opto.LinkedSwitchPoint;
 
 /**
  * This class is used to provide an intermediate superclass for modules and classes that include
@@ -90,9 +89,8 @@ public class IncludedModuleWrapper extends IncludedModule {
     }
 
     @Override
-    protected DynamicMethod findMethodForLookupCache(String id, List<SwitchPoint> switchPoints) {
-        switchPoints.add(origin.switchPointInvalidator.getSwitchPoint());
-        return searchMethodCommon(id);
+    protected LinkedSwitchPoint getLookupSwitchPoint() {
+        return origin.switchPointInvalidator.getSwitchPoint();
     }
 
     @Override
