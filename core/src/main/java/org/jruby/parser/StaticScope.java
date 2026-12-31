@@ -135,11 +135,14 @@ public class StaticScope implements Serializable, Cloneable {
     private volatile Collection<String> ivarNames;
 
     private BitSet keywordIndices = null;
+    // names at keywordIndices, built on first keywordExists
+    private transient volatile String[] keywordNames;
 
     // This is set for Prism since it knows all names for a scope right after parse but does not know which
     // ones are keywords until we are actually processing those keywords in builder.
     public void setKeywordIndices(BitSet keywordIndices) {
         this.keywordIndices = keywordIndices;
+        this.keywordNames = null;
     }
 
     public BitSet getKeywordIndices() {
@@ -504,15 +507,42 @@ public class StaticScope implements Serializable, Cloneable {
 
         if (keywordIndices == null) keywordIndices = new BitSet();
         keywordIndices.set(isDefined(symbolID.idString()));
+        keywordNames = null;
 
         return assignable;
     }
 
     public boolean keywordExists(String name) {
         if (name.equals("_")) return true;
-        int slot = exists(name);
 
-        return slot >= 0 && keywordIndices != null && keywordIndices.get(slot);
+        for (String keyword : keywordNames()) {
+            if (name.equals(keyword)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Same as {@link #keywordExists(String)}, checked for every passed keyword (compares interned names).
+     */
+    public boolean keywordExists(RubySymbol key) {
+        String id = key.idString();
+        if (id == "_") return true;
+
+        for (String keyword : keywordNames()) {
+            if (id == keyword) return true;
+        }
+        return false;
+    }
+
+    private String[] keywordNames() {
+        String[] keywordNames = this.keywordNames;
+        if (keywordNames == null) {
+            BitSet keywordIndices = this.keywordIndices;
+            keywordNames = keywordIndices == null ? NO_NAMES :
+                    keywordIndices.stream().mapToObj(i -> variableNames[i].intern()).toArray(String[]::new);
+            this.keywordNames = keywordNames;
+        }
+        return keywordNames;
     }
 
     /**

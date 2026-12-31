@@ -2283,10 +2283,10 @@ public class JVMVisitor extends IRVisitor {
 
     @Override
     public void ReceiveKeywordArgInstr(ReceiveKeywordArgInstr instr) {
-        jvmMethod().loadContext();
         visit(instr.getKeywords());
-        jvmAdapter().ldc(instr.getId());
-        jvmMethod().invokeIRHelper("receiveKeywordArg", sig(IRubyObject.class, ThreadContext.class, IRubyObject.class, String.class));
+        jvmMethod().getValueCompiler().pushSymbol(instr.getKey().getBytes());
+        jvmAdapter().checkcast(p(RubySymbol.class));
+        jvmMethod().invokeIRHelper("receiveKeywordArg", sig(IRubyObject.class, IRubyObject.class, RubySymbol.class));
         jvmStoreLocal(instr.getResult());
     }
 
