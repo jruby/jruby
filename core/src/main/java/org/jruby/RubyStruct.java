@@ -138,7 +138,7 @@ public class RubyStruct extends RubyObject {
     }
 
     private void modify(ThreadContext context) {
-        testFrozen();
+        checkFrozen();
     }
 
     @JRubyMethod

@@ -1878,7 +1878,7 @@ public class RubyHash extends RubyObject implements Map {
         boolean[] modified = new boolean[] { false };
         iteratorVisitAll(context, (ctxt, self, key, value, index) -> {
             if (!block.yieldArray(ctxt, newArray(ctxt, key, value), null).isTrue()) {
-                testFrozen();
+                checkFrozen();
                 modified[0] = true;
                 self.remove(key);
             }
