@@ -446,7 +446,7 @@ public class RubyData {
 //            rb_bug("inconsistent struct"); /* should never happen */
 //        }
 
-        return context.safeRecurse(func, selfObj, otherObj, name, true);
+        return context.safeRecurse(func, selfObj, otherObj, name, false);
     }
 
     private static IRubyObject inspectData(ThreadContext context, RubyString prefix, IRubyObject s, boolean recur) {
