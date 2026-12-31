@@ -426,6 +426,17 @@ class TestCallInfo < Test::Unit::TestCase
     assert_equal [1, 2], [v.a, v.k]
   end
 
+  # ── Keywords hash reused across calls ──────────────────────────────
+
+  def yield_keywords(a:, b: 2) = yield(a, b)
+
+  def test_enumerator_passes_its_keywords_on_every_iteration
+    # the enumerator keeps the keywords hash and passes it again on each run
+    enum = to_enum(:yield_keywords, a: 1, b: 3)
+    assert_equal [[1, 3]], enum.to_a
+    assert_equal [[1, 3]], enum.to_a
+  end
+
   # ── General: keywords after non-keyword calls ──────────────────────
 
   def test_keywords_work_after_various_calls
