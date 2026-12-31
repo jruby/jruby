@@ -41,6 +41,8 @@ public class ManyVarsDynamicScope extends DynamicScope {
         }
     }
 
+    public static final DynamicScopeFactory FACTORY = ManyVarsDynamicScope::new;
+
     public ManyVarsDynamicScope(StaticScope staticScope, DynamicScope parent) {
         super(staticScope, parent);
         allocate();

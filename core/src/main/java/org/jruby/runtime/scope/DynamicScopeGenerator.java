@@ -17,9 +17,6 @@ import org.objectweb.asm.tree.LabelNode;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.MethodType;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -34,7 +31,7 @@ import static org.jruby.util.CodegenUtils.sig;
  * A generator for DynamicScope subclasses, using fields for storage and specializing appropriate methods.
  */
 public class DynamicScopeGenerator {
-    private static final NonBlockingHashMapLong<MethodHandle> specializedFactories = new NonBlockingHashMapLong<>();
+    private static final NonBlockingHashMapLong<DynamicScopeFactory> specializedFactories = new NonBlockingHashMapLong<>();
     private static final ClassDefiningClassLoader CDCL = new OneShotClassLoader(Ruby.getClassLoader());
 
     public static final String SCOPES_PACKAGE = "org.jruby.runtime.scopes";
@@ -79,24 +76,24 @@ public class DynamicScopeGenerator {
             "setValueNineDepthZeroVoid"
     ));
 
-    public static MethodHandle generate(final int size) {
+    public static DynamicScopeFactory generate(final int size) {
         ClassDefiningClassLoader cdcl = CDCL;
 
-        MethodHandle h = getClassFromSize(size);
+        DynamicScopeFactory h = getClassFromSize(size);
 
         if (h != null) return h;
 
-        Class p = loadClassForSize(cdcl, size);
+        loadClassForSize(cdcl, size);
+        Class<?> factoryClass = loadFactoryClassForSize(cdcl, size);
 
-        // acquire constructor handle and store it
+        // acquire factory and store it
         try {
-            MethodHandle mh = MethodHandles.lookup().findConstructor(p, MethodType.methodType(void.class, StaticScope.class, DynamicScope.class));
-            mh = mh.asType(MethodType.methodType(DynamicScope.class, StaticScope.class, DynamicScope.class));
-            MethodHandle previousMH = specializedFactories.putIfAbsent(size, mh);
-            if (previousMH != null) mh = previousMH;
+            DynamicScopeFactory factory = (DynamicScopeFactory) factoryClass.getConstructor().newInstance();
+            DynamicScopeFactory previous = specializedFactories.putIfAbsent(size, factory);
+            if (previous != null) factory = previous;
 
-            return mh;
-        } catch (Exception e) {
+            return factory;
+        } catch (ReflectiveOperationException e) {
             throw new RuntimeException(e);
         }
     }
@@ -124,6 +121,7 @@ public class DynamicScopeGenerator {
         // Generate from zero to MAX all dynamic scope sizes we would specialize at runtime
         for (int i = 0; i <= StaticScope.MAX_SPECIALIZED_SIZE; i++) {
             generateClassForSize(cdcl, i);
+            generateFactoryClassForSize(cdcl, i);
         }
 
         new File(targetPath + "/" + SCOPES_PATH).mkdirs();
@@ -142,6 +140,53 @@ public class DynamicScopeGenerator {
         final String clsName = clsPath.replace('/', '.');
 
         return generateInternal(cdcl, size, clsPath, clsName);
+    }
+
+    private static Class<?> generateFactoryClassForSize(ClassDefiningClassLoader cdcl, int size) {
+        final String scopePath = SCOPES_PATH + "/DynamicScope" + size;
+        return generateFactoryInternal(cdcl, scopePath);
+    }
+
+    private static Class<?> loadFactoryClassForSize(ClassDefiningClassLoader cdcl, int size) {
+        final String scopePath = SCOPES_PATH + "/DynamicScope" + size;
+        final String factoryName = (scopePath + "Factory").replace('/', '.');
+
+        try {
+            return cdcl.loadClass(factoryName);
+        } catch (ClassNotFoundException cnfe) {
+            synchronized (cdcl) {
+                try {
+                    return cdcl.loadClass(factoryName);
+                } catch (ClassNotFoundException cnfe2) {
+                    return generateFactoryInternal(cdcl, scopePath);
+                }
+            }
+        }
+    }
+
+    private static Class<?> generateFactoryInternal(ClassDefiningClassLoader cdcl, final String scopePath) {
+        // a small factory class next to the scope class keeps the megamorphic call site in
+        // StaticScope.construct a plain interface call and is defined in the scope class's
+        // own loader, so it can link the constructor no matter which loader built the scope
+        synchronized (cdcl) {
+            JiteClass factoryClass = new JiteClass(scopePath + "Factory", p(Object.class), new String[]{p(DynamicScopeFactory.class)}) {{
+                defineMethod("<init>", ACC_PUBLIC, sig(void.class), new CodeBlock() {{
+                    aload(0);
+                    invokespecial(p(Object.class), "<init>", sig(void.class));
+                    voidreturn();
+                }});
+                defineMethod("newScope", ACC_PUBLIC, sig(DynamicScope.class, StaticScope.class, DynamicScope.class), new CodeBlock() {{
+                    newobj(scopePath);
+                    dup();
+                    aload(1);
+                    aload(2);
+                    invokespecial(scopePath, "<init>", sig(void.class, StaticScope.class, DynamicScope.class));
+                    areturn();
+                }});
+            }};
+
+            return defineClass(cdcl, factoryClass);
+        }
     }
 
     private static Class loadClassForSize(ClassDefiningClassLoader cdcl, int size) {
@@ -401,7 +446,7 @@ public class DynamicScopeGenerator {
         block.label(defaultError);
     }
 
-    private static MethodHandle getClassFromSize(int size) {
+    private static DynamicScopeFactory getClassFromSize(int size) {
         return specializedFactories.get(size);
     }
 
