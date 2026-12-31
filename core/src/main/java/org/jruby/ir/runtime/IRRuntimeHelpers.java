@@ -1079,7 +1079,7 @@ public class IRRuntimeHelpers {
     };
 
     private static boolean isValidKeyword(StaticScope scope, IRubyObject key) {
-        return key instanceof RubySymbol && scope.keywordExists(((RubySymbol) key).idString());
+        return key instanceof RubySymbol symbol && scope.keywordExists(symbol);
     }
 
     private static class GatherUnwantedKeywordsVisitor extends RubyHash.VisitorWithState<StaticScope> {
@@ -1486,7 +1486,7 @@ public class IRRuntimeHelpers {
         return receiveKeywordArg(keywords, asSymbol(context, id));
     }
 
-    @Interp
+    @JIT @Interp
     public static IRubyObject receiveKeywordArg(IRubyObject keywords, RubySymbol key) {
         if (keywords == UNDEFINED) return UNDEFINED;
 
