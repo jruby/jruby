@@ -28,6 +28,7 @@
 
 package org.jruby;
 
+import org.jruby.anno.CRuby;
 import org.jruby.anno.JRubyMethod;
 import org.jruby.anno.JRubyModule;
 import org.jruby.exceptions.StopIteration;
@@ -86,6 +87,9 @@ public class RubyEnumerator extends RubyObject implements java.util.Iterator<Obj
 
     private FeedValue feedValue;
 
+    /** true for an allocated instance whose #initialize has not run yet */
+    private boolean uninitialized;
+
     public static RubyClass defineEnumerator(ThreadContext context, RubyClass Object, RubyModule Enumerable) {
         RubyClass Enumerator = defineClass(context, "Enumerator", Object, RubyEnumerator::new).
                 include(context, Enumerable).
@@ -139,6 +143,7 @@ public class RubyEnumerator extends RubyObject implements java.util.Iterator<Obj
     private RubyEnumerator(Ruby runtime, RubyClass type) {
         super(runtime, type);
         initialize(runtime, runtime.getNil(), RubyString.newEmptyString(runtime), NULL_ARRAY);
+        this.uninitialized = true;
     }
 
     private RubyEnumerator(Ruby runtime, RubyClass type, IRubyObject object, RubySymbol method, IRubyObject[] args,
@@ -289,6 +294,7 @@ public class RubyEnumerator extends RubyObject implements java.util.Iterator<Obj
 
     private IRubyObject initialize(Ruby runtime, IRubyObject object, IRubyObject method, IRubyObject[] methodArgs,
                                    IRubyObject size, SizeFn sizeFn, boolean keywords) {
+        this.uninitialized = false;
         this.object = object;
         this.method = method.asJavaString();
         this.methodArgs = methodArgs;
@@ -317,6 +323,7 @@ public class RubyEnumerator extends RubyObject implements java.util.Iterator<Obj
         copy.methodArgsHasKeywords = this.methodArgsHasKeywords;
         copy.size       = this.size;
         copy.sizeFn     = this.sizeFn;
+        copy.uninitialized = this.uninitialized;
         copy.feedValue  = new FeedValue(getRuntime());
 
         return copy;
@@ -377,13 +384,16 @@ public class RubyEnumerator extends RubyObject implements java.util.Iterator<Obj
         }
     }
 
+    @CRuby(value = "inspect_enumerator", file = "enumerator.c")
     private IRubyObject inspect(ThreadContext context, boolean recurse) {
         ByteList bytes = new ByteList(new byte[] {'#', '<'});
         bytes.append(getMetaClass().getName(context).getBytes());
         bytes.append((byte)':').append((byte)' ');
         RubyString result = RubyString.newStringNoCopy(context.runtime, bytes);
 
-        if (recurse) {
+        if (uninitialized) {
+            return result.catString("uninitialized>");
+        } else if (recurse) {
             return result.catString("...>");
         } else {
             result.catWithCodeRange(RubyObject.inspect(context, object));

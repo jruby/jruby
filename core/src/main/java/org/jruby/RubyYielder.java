@@ -26,6 +26,7 @@
 
 package org.jruby;
 
+import org.jruby.anno.CRuby;
 import org.jruby.anno.JRubyClass;
 import org.jruby.anno.JRubyMethod;
 import org.jruby.runtime.Block;
@@ -109,7 +110,14 @@ public class RubyYielder extends RubyObject {
         return block.yieldValues(context, args);
     }
 
-    @JRubyMethod(name = "<<", rest = true)
+    @CRuby(value = "yielder_yield_push", file = "enumerator.c")
+    @JRubyMethod(name = "<<")
+    public IRubyObject op_lshift(ThreadContext context, IRubyObject arg) {
+        this.yield(context, new IRubyObject[] { arg });
+        return this;
+    }
+
+    @Deprecated(since = "10.0.9.0")
     public IRubyObject op_lshift(ThreadContext context, IRubyObject[] args) {
         this.yield(context, args);
         return this;

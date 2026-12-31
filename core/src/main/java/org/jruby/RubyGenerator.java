@@ -28,6 +28,7 @@
 
 package org.jruby;
 
+import org.jruby.anno.CRuby;
 import org.jruby.anno.JRubyClass;
 import org.jruby.anno.JRubyMethod;
 import org.jruby.api.Convert;
@@ -56,8 +57,11 @@ public class RubyGenerator extends RubyObject {
     }
 
     // generator_initialize
+    @CRuby(value = "generator_init", file = "enumerator.c", note = "frozen check")
     @JRubyMethod(visibility = Visibility.PRIVATE, optional = 1, checkArity = false)
     public IRubyObject initialize(ThreadContext context, IRubyObject[] args, Block block) {
+        checkFrozen();
+
         if (Arity.checkArgumentCount(context, args, 0, 1) == 0) {
             proc = RubyProc.newProc(context.runtime, block, Block.Type.PROC);
         } else {
