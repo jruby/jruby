@@ -178,7 +178,10 @@ public class RubyTime extends RubyObject {
 
     public static DateTimeZone getLocalTimeZone(ThreadContext context) {
         final String tz = getEnvTimeZone(context);
-        return tz == null ? DateTimeZone.getDefault() : getTimeZoneFromTZString(context, tz);
+        if (tz != null) return getTimeZoneFromTZString(context, tz);
+
+        final DateTimeZone zone = DateTimeZone.getDefault();
+        return zone == DateTimeZone.UTC ? getTimeZoneFromTZString(context, UTC) : zone;
     }
 
     @Deprecated(since = "10.0.0.0")

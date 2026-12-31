@@ -9,6 +9,10 @@ describe "Time#utc?" do
     Time.now.utc.utc?.should == true
   end
 
+  it "returns false after converting a UTC time to local time" do
+    Time.utc(2022).localtime.utc?.should == false
+  end
+
   it "treats time as UTC what was created in different ways" do
     Time.now.utc.utc?.should == true
     Time.now.gmtime.utc?.should == true
